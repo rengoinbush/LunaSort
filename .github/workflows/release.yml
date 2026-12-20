@@ -1,0 +1,126 @@
+# Builds LunaSort when a version tag (v0.1.0, v0.2.3, ...) is pushed, and publishes it to the
+# public LunaSort-Repo, which is the custom repository URL added in Dalamud.
+# Needs the secret REPO_PUSH_TOKEN: a fine-grained token with Contents read/write on LunaSort-Repo only.
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g. 0.1.0)'
+        required: true
+      channel:
+        description: 'stable = normal update for everyone; testing = only for opted-in testers'
+        required: false
+        default: 'stable'
+        type: choice
+        options: [ stable, testing ]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      DALAMUD_HOME: /tmp/dalamud
+      PUBLIC_REPO: rengoinbush/LunaSort-Repo
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Work out version
+        id: ver
+        run: |
+          raw="${{ github.event.inputs.version }}"
+          if [ -z "$raw" ]; then raw="${GITHUB_REF_NAME#v}"; fi
+          # Dalamud wants a 4-part assembly version: 0.1.0 -> 0.1.0.0
+          v=$(python3 -c "import sys; p=sys.argv[1].split('.'); p+=['0']*(4-len(p)); print('.'.join(p[:4]))" "$raw")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Publishing LunaSort $v"
+
+      - name: Download Dalamud
+        run: |
+          wget -q https://goatcorp.github.io/dalamud-distrib/latest.zip -O /tmp/dalamud.zip
+          unzip -q /tmp/dalamud.zip -d "$DALAMUD_HOME"
+
+      - name: Build
+        run: dotnet build -c Release -p:DalamudLibPath="$DALAMUD_HOME/" -p:Version=${{ steps.ver.outputs.version }}
+
+      - name: Package
+        run: |
+          v=${{ steps.ver.outputs.version }}
+          mkdir -p pkg
+          cp bin/Release/LunaSort.dll pkg/
+          python3 - "$v" <<'PY'
+          import json, sys
+          m = json.load(open('LunaSort.json', encoding='utf-8'))
+          m['AssemblyVersion'] = sys.argv[1]
+          json.dump(m, open('pkg/LunaSort.json', 'w', encoding='utf-8'), indent=2)
+          PY
+          (cd pkg && zip -q "../LunaSort_${v}.zip" LunaSort.dll LunaSort.json)
+          unzip -l "LunaSort_${v}.zip"
+
+      - name: Checkout public repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PUBLIC_REPO }}
+          token: ${{ secrets.REPO_PUSH_TOKEN }}
+          path: public
+
+      - name: Publish zip and repo.json
+        env:
+          CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
+        run: |
+          v=${{ steps.ver.outputs.version }}
+          mkdir -p public/plugins/LunaSort
+          cp "LunaSort_${v}.zip" public/plugins/LunaSort/
+          python3 - "$v" "$PUBLIC_REPO" "$CHANNEL" <<'PY'
+          import json, os, sys, time
+          v, repo, channel = sys.argv[1], sys.argv[2], sys.argv[3]
+          m = json.load(open('pkg/LunaSort.json', encoding='utf-8'))
+          url = f"https://raw.githubusercontent.com/{repo}/main/plugins/LunaSort/LunaSort_{v}.zip"
+          path = 'public/repo.json'
+          old = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else []
+          entry = next((e for e in old if e.get("InternalName") == m["InternalName"]), {})
+          ver = lambda s: tuple(int(x) for x in s.split('.'))
+          common = {
+              "Author": m["Author"], "Name": m["Name"], "InternalName": m["InternalName"],
+              "Description": m["Description"], "Punchline": m.get("Punchline", ""),
+              "ApplicableVersion": m.get("ApplicableVersion", "any"), "Tags": m.get("Tags", []),
+              "RepoUrl": f"https://github.com/{repo}", "IsHide": "False", "IsTestingExclusive": "False",
+              "DownloadCount": 0, "LastUpdate": int(time.time()),
+          }
+          if channel == "testing":
+              if not entry.get("AssemblyVersion"):
+                  sys.exit("No stable version published yet; publish a stable version first.")
+              entry.update({k: val for k, val in common.items() if k not in ("Description", "Punchline")})
+              entry["TestingAssemblyVersion"] = v
+              entry["TestingDalamudApiLevel"] = m["DalamudApiLevel"]
+              entry["DownloadLinkTesting"] = url
+          else:
+              entry.update(common)
+              entry.update({"AssemblyVersion": v, "DalamudApiLevel": m["DalamudApiLevel"],
+                            "DownloadLinkInstall": url, "DownloadLinkUpdate": url})
+              # Drop a testing version that is no newer than the new stable one.
+              tv = entry.get("TestingAssemblyVersion")
+              if not tv or ver(tv) <= ver(v):
+                  for k in ("TestingAssemblyVersion", "TestingDalamudApiLevel"):
+                      entry.pop(k, None)
+                  entry["DownloadLinkTesting"] = url
+          json.dump([entry], open(path, 'w', encoding='utf-8'), indent=2)
+          print(json.dumps(entry, indent=2))
+          PY
+          cd public
+          git config user.name "LunaSort release"
+          git config user.email "actions@users.noreply.github.com"
+          git add repo.json plugins/LunaSort
+          git commit -m "LunaSort $v ($CHANNEL)"
+          git push
