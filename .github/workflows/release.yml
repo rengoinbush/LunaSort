@@ -95,7 +95,7 @@ jobs:
               "Author": m["Author"], "Name": m["Name"], "InternalName": m["InternalName"],
               "Description": m["Description"], "Punchline": m.get("Punchline", ""),
               "ApplicableVersion": m.get("ApplicableVersion", "any"), "Tags": m.get("Tags", []),
-              "RepoUrl": f"https://github.com/{repo}", "IsHide": "False", "IsTestingExclusive": "False",
+              "RepoUrl": m.get("RepoUrl", f"https://github.com/{repo}"), "IsHide": "False", "IsTestingExclusive": "False",
               "DownloadCount": 0, "LastUpdate": int(time.time()),
           }
           if channel == "testing":
