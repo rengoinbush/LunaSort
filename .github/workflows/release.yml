@@ -1,11 +1,11 @@
-# Builds LunaSort when a version tag (v0.1.0, v0.2.3, ...) is pushed, and publishes it to the
-# public LunaSort-Repo, which is the custom repository URL added in Dalamud.
-# Needs the secret REPO_PUSH_TOKEN: a fine-grained token with Contents read/write on LunaSort-Repo only.
+# Builds LunaSort and publishes it from this repository:
+# - the zip is attached to a GitHub Release (v<version>; testing versions are marked pre-release),
+# - repo.json on main (the custom repository URL added in Dalamud) is updated to point at it.
+# Uses only GitHub's built-in token. If the secret REPO_PUSH_TOKEN still exists, the same repo.json is
+# also mirrored to the old rengoinbush/LunaSort-Repo, so people on the old link keep getting updates.
 name: Release
 
 on:
-  push:
-    tags: [ 'v*' ]
   workflow_dispatch:
     inputs:
       version:
@@ -19,14 +19,19 @@ on:
         options: [ stable, testing ]
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     env:
       DALAMUD_HOME: /tmp/dalamud
-      PUBLIC_REPO: rengoinbush/LunaSort-Repo
+      OLD_REPO: rengoinbush/LunaSort-Repo
+      HAS_OLD_REPO: ${{ secrets.REPO_PUSH_TOKEN != '' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -40,7 +45,6 @@ jobs:
         id: ver
         run: |
           raw="${{ github.event.inputs.version }}"
-          if [ -z "$raw" ]; then raw="${GITHUB_REF_NAME#v}"; fi
           # Dalamud wants a 4-part assembly version: 0.1.0 -> 0.1.0.0
           v=$(python3 -c "import sys; p=sys.argv[1].split('.'); p+=['0']*(4-len(p)); print('.'.join(p[:4]))" "$raw")
           echo "version=$v" >> "$GITHUB_OUTPUT"
@@ -68,26 +72,37 @@ jobs:
           (cd pkg && zip -q "../LunaSort_${v}.zip" LunaSort.dll LunaSort.json)
           unzip -l "LunaSort_${v}.zip"
 
-      - name: Checkout public repo
+      - name: GitHub Release with the zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
+        run: |
+          v=${{ steps.ver.outputs.version }}
+          pre=""; [ "$CHANNEL" = "testing" ] && pre="--prerelease"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            gh release upload "v$v" "LunaSort_${v}.zip" --clobber
+          else
+            gh release create "v$v" "LunaSort_${v}.zip" --target "$GITHUB_SHA" $pre \
+              --title "LunaSort $v" --notes "LunaSort $v ($CHANNEL). Install through Dalamud: see the README."
+          fi
+
+      - name: Checkout main (for repo.json)
         uses: actions/checkout@v4
         with:
-          repository: ${{ env.PUBLIC_REPO }}
-          token: ${{ secrets.REPO_PUSH_TOKEN }}
-          path: public
+          ref: main
+          path: site
 
-      - name: Publish zip and repo.json
+      - name: Update repo.json
         env:
           CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
         run: |
           v=${{ steps.ver.outputs.version }}
-          mkdir -p public/plugins/LunaSort
-          cp "LunaSort_${v}.zip" public/plugins/LunaSort/
-          python3 - "$v" "$PUBLIC_REPO" "$CHANNEL" <<'PY'
+          python3 - "$v" "$GITHUB_REPOSITORY" "$CHANNEL" <<'PY'
           import json, os, sys, time
           v, repo, channel = sys.argv[1], sys.argv[2], sys.argv[3]
           m = json.load(open('pkg/LunaSort.json', encoding='utf-8'))
-          url = f"https://raw.githubusercontent.com/{repo}/main/plugins/LunaSort/LunaSort_{v}.zip"
-          path = 'public/repo.json'
+          url = f"https://github.com/{repo}/releases/download/v{v}/LunaSort_{v}.zip"
+          path = 'site/repo.json'
           old = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else []
           entry = next((e for e in old if e.get("InternalName") == m["InternalName"]), {})
           ver = lambda s: tuple(int(x) for x in s.split('.'))
@@ -118,9 +133,29 @@ jobs:
           json.dump([entry], open(path, 'w', encoding='utf-8'), indent=2)
           print(json.dumps(entry, indent=2))
           PY
-          cd public
+          cd site
           git config user.name "LunaSort release"
           git config user.email "actions@users.noreply.github.com"
-          git add repo.json plugins/LunaSort
-          git commit -m "LunaSort $v ($CHANNEL)"
+          git add repo.json
+          git commit -m "repo.json: LunaSort $v ($CHANNEL)"
+          git push
+
+      - name: Checkout old repo (mirror)
+        if: env.HAS_OLD_REPO == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.OLD_REPO }}
+          token: ${{ secrets.REPO_PUSH_TOKEN }}
+          path: oldrepo
+
+      - name: Mirror repo.json to the old repo
+        if: env.HAS_OLD_REPO == 'true'
+        run: |
+          v=${{ steps.ver.outputs.version }}
+          cp site/repo.json oldrepo/repo.json
+          cd oldrepo
+          git config user.name "LunaSort release"
+          git config user.email "actions@users.noreply.github.com"
+          git add repo.json
+          git commit -m "repo.json mirror: LunaSort $v" || echo "nothing to mirror"
           git push
