@@ -50,6 +50,26 @@ public static class Vnavmesh
 
     public static bool IsReady() => Plugin.PluginInterface.GetIpcSubscriber<bool>(P + "Nav.IsReady").InvokeFunc();
 
+    /// <summary>Map build progress: below 0 when nothing is building.</summary>
+    public static float BuildProgress() =>
+        Plugin.PluginInterface.GetIpcSubscriber<float>(P + "Nav.BuildProgress").InvokeFunc();
+
+    /// <summary>Ready means: a map is loaded and nothing is being built.</summary>
+    public static bool IsFullyReady()
+    {
+        try { return IsReady() && BuildProgress() < 0; }
+        catch { return false; }
+    }
+
+    public static bool PathfindBusy() =>
+        Lifestream.Try(() => Plugin.PluginInterface.GetIpcSubscriber<bool>(P + "SimpleMove.PathfindInProgress").InvokeFunc());
+
+    public static int Waypoints()
+    {
+        try { return Plugin.PluginInterface.GetIpcSubscriber<int>(P + "Path.NumWaypoints").InvokeFunc(); }
+        catch { return -1; }
+    }
+
     public static bool MoveCloseTo(Vector3 dest, float range) =>
         Plugin.PluginInterface.GetIpcSubscriber<Vector3, bool, float, bool>(P + "SimpleMove.PathfindAndMoveCloseTo").InvokeFunc(dest, false, range);
 

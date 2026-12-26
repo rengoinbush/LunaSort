@@ -187,7 +187,7 @@ LunaSort's source code is in this repository, so anyone can check it. In short:
   like AutoRetainer does, searches items in the market board window while buying, and clicks buy in a housing merchant's shop window when you ask it to.
 - **Other plugins:** only if you press **Run the whole route** in the Buy tab, it asks Lifestream to travel
   (world and data center travel within your region, and its `/li <world> mb` market board trip) and
-  vnavmesh to walk to the Goblet housing merchant, over their public IPC. Without them nothing travels.
+  vnavmesh to walk to the housing merchant in Mist (ward 1), over their public IPC. Without them nothing travels.
 - **Internet:** only the Universalis market API (`universalis.app`), and only for item ids on your
   market watch list or shopping list (plus its public list of data centers). Nothing about you or your character is sent anywhere.
 - **Files:** its settings file and run logs in `%AppData%\XIVLauncher\pluginConfigs\LunaSort`.

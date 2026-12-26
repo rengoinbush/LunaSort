@@ -396,7 +396,7 @@ public sealed unsafe class ConfigWindow : Window
         if (why != null || busy) ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.TextDisabled(why ?? (Vnavmesh.IsAvailable()
-            ? "Housing merchant (Goblet) first, then each world's market board, then home."
+            ? "Housing merchant (Mist, ward 1) first, then each world's market board, then home."
             : "vnavmesh isn't installed: the housing merchant part is skipped."));
     }
 

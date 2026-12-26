@@ -216,6 +216,18 @@ public sealed class Plugin : IDalamudPlugin
                 configWindow.ShowMarket();
                 break;
 
+            case "where":
+            {
+                var m = RouteRun.FindMerchant();
+                var me = Objects.LocalPlayer;
+                var msg = $"Territory {ClientState.TerritoryType}, world {ShopList.WorldName(BuyRun.CurrentWorld)}, you at {RouteRun.Where()}. " +
+                          (m == null ? "No housing merchant loaded nearby."
+                              : $"Housing merchant #{m.Value.Id} at {RouteRun.Fmt(m.Value.Pos)}, {(me == null ? 0 : System.Numerics.Vector3.Distance(me.Position, m.Value.Pos)):0.0} away.");
+                Chat.Print($"[LunaSort] {msg}");
+                Log.Info($"[LunaSort] where: {msg}");
+                break;
+            }
+
             case "continue":
                 Continue();
                 break;

@@ -14,7 +14,7 @@ namespace LunaSort;
 
 /// <summary>
 /// Runs the whole shopping route by itself:
-/// 1. housing merchant in the Goblet (walked to with vnavmesh), one shop window at a time;
+/// 1. housing merchant in Mist ward 1 (Lifestream there, then vnavmesh to the merchant found nearby), one shop window at a time;
 /// 2. every world on the route: Lifestream's "/li &lt;world&gt; mb" (travel + walk to the Ul'dah market board + open it), then buy;
 /// 3. back to your home world.
 /// When the bags fill up it pauses; Continue carries on where it stopped.
@@ -28,10 +28,13 @@ public sealed unsafe class RouteRun : IDisposable
         public long Deadline;
     }
 
-    // Goblet housing merchant (ENpcResident 1005641), from the Level sheet: territory 341.
-    private const uint GobletTerritory = 341;
-    private const uint GobletMerchant = 1005641;
-    private static readonly Vector3 GobletMerchantPos = new(-616.747f, 0f, -692.938f);
+    // Mist (territory 339). The merchant's position is read live from the objects around you when you arrive;
+    // the game data's Level positions for housing merchants are placeholders, not where they stand.
+    private const uint MistTerritory = 339;
+    private const string MistLifestream = "mist 1 1";
+    /// <summary>ENpcResident ids named "Housing Merchant" (Mist, Goblet, Lavender Beds, Shirogane, Empyreum).</summary>
+    public static readonly uint[] HousingMerchantNpcs = [1005634, 1005641, 1005648, 1019102, 1039488];
+    private Vector3 merchantPos;
     private const uint MarketBoardObject = 2000442;   // the Ul'dah board Lifestream's "mb" walks to
 
     public bool IsRunning { get; private set; }
@@ -45,6 +48,7 @@ public sealed unsafe class RouteRun : IDisposable
     private readonly NpcBuyResult npc = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private IEnumerator<Step>? flow;
+    private RunLog? log;
     private Step? current;
     private bool stopRequested;
     private BuyRun? mbRun;
@@ -71,6 +75,11 @@ public sealed unsafe class RouteRun : IDisposable
     public void Start()
     {
         IsRunning = true;
+        log = new RunLog();
+        var ver = typeof(RouteRun).Assembly.GetName().Version?.ToString(3) ?? "?";
+        log.Info($"LunaSort v{ver} ({(Plugin.PluginInterface.IsTesting ? "testing" : "stable")} channel). Shopping route.");
+        log.Info($"Lifestream: {Lifestream.IsAvailable()}, vnavmesh: {Vnavmesh.IsAvailable()}. On {ShopList.WorldName(BuyRun.CurrentWorld)}, territory {Plugin.ClientState.TerritoryType}, at {Where()}.");
+        log.Info($"Housing merchant items: {plan.FromNpc.Count()}. Route: {string.Join(" -> ", plan.Route.Select(r => $"{r.World} ({plan.ToBuyOn(r.WorldId).Count()})"))}.");
         foreach (var l in plan.ToBuy.Where(l => l.RouteWorld == 0))
             mb.NoneListedHere.Add(($"{l.ListName}: {l.Need}", "none listed in your region under the limits"));
         foreach (var l in plan.Lines.Where(l => !l.Marketable && l.NpcShop == null && l.Need > 0)) mb.NotOnMarket.Add($"{l.ListName}: {l.Need}");
@@ -112,8 +121,10 @@ public sealed unsafe class RouteRun : IDisposable
     private void Say(string msg)
     {
         Plugin.Chat.Print($"[LunaSort] {msg}");
-        Plugin.Log.Info($"[LunaSort] route: {msg}");
+        if (log != null) log.Info(msg); else Plugin.Log.Info($"[LunaSort] route: {msg}");
     }
+
+    private void Log(string msg) => log?.Info(msg);
 
     private void Note(string msg)
     {
@@ -133,6 +144,8 @@ public sealed unsafe class RouteRun : IDisposable
         Say(reason == null
             ? $"Route finished: {mb.Bought.Count + npc.Bought.Count} item(s) bought for {mb.Spent + npc.Spent:N0} gil. See the Buy tab."
             : $"Route stopped ({reason}). Items bought so far stay counted; make the plan again to carry on later.");
+        log?.Dispose();
+        log = null;
     }
 
     private void Tick(IFramework _)
@@ -225,10 +238,14 @@ public sealed unsafe class RouteRun : IDisposable
         }
     }
 
-    private IEnumerable<Step> WaitForLifestream(long timeoutMs)
+    private IEnumerable<Step> WaitForLifestream(long timeoutMs, Func<bool>? stopWhen = null)
     {
+        var t0 = Now;
         yield return WaitFor(Lifestream.IsBusy, 10_000);
-        yield return WaitFor(() => !Lifestream.IsBusy() && !Plugin.Condition[ConditionFlag.BetweenAreas] && Plugin.Objects.LocalPlayer != null, timeoutMs);
+        Log($"Lifestream busy: {Lifestream.IsBusy()} after {Now - t0} ms.");
+        yield return WaitFor(() => (stopWhen != null && stopWhen()) ||
+                                   (!Lifestream.IsBusy() && !Plugin.Condition[ConditionFlag.BetweenAreas] && Plugin.Objects.LocalPlayer != null), timeoutMs);
+        Log($"Lifestream done after {(Now - t0) / 1000} s: busy {Lifestream.IsBusy()}, territory {Plugin.ClientState.TerritoryType}, world {ShopList.WorldName(BuyRun.CurrentWorld)}, at {Where()}.");
         yield return Delay(1500);
     }
 
@@ -237,6 +254,7 @@ public sealed unsafe class RouteRun : IDisposable
         if (BuyRun.CurrentWorld == stop.WorldId && GameUi.IsReady("ItemSearch")) { done(true); yield break; }
         CloseMarketBoard();
         var cmd = BuyRun.CurrentWorld == stop.WorldId ? "mb" : $"{stop.World} mb";
+        Log($"Lifestream: /li {cmd}");
         Lifestream.Command(cmd);
         foreach (var s in WaitForLifestream(900_000)) yield return s;
         yield return WaitFor(() => GameUi.IsReady("ItemSearch"), 8000);
@@ -246,22 +264,18 @@ public sealed unsafe class RouteRun : IDisposable
             Interact(MarketBoardObject, 8f);
             yield return WaitFor(() => GameUi.IsReady("ItemSearch"), 6000);
         }
-        done(GameUi.IsReady("ItemSearch") && BuyRun.CurrentWorld == stop.WorldId);
+        var ok = GameUi.IsReady("ItemSearch") && BuyRun.CurrentWorld == stop.WorldId;
+        Log($"Market board on {stop.World}: {(ok ? "open" : "not open")} (world now {ShopList.WorldName(BuyRun.CurrentWorld)}).");
+        done(ok);
     }
 
     private IEnumerable<Step> Merchant()
     {
-        Status = "Going to the housing merchant in the Goblet…";
-        if (Plugin.ClientState.TerritoryType != GobletTerritory)
-        {
-            Lifestream.Command("goblet 1 1");
-            foreach (var s in WaitForLifestream(300_000)) yield return s;
-        }
-        if (Plugin.ClientState.TerritoryType != GobletTerritory)
-        {
-            Note("Couldn't get to the Goblet; the housing merchant items are left over.");
-            yield break;
-        }
+        Status = "Going to the housing merchant in Mist…";
+        var there = false;
+        foreach (var s in GoToMist(ok => there = ok)) yield return s;
+        if (!there) yield break;
+
         var walked = false;
         foreach (var s in WalkToMerchant(ok => walked = ok)) yield return s;
         if (!walked) yield break;
@@ -288,11 +302,9 @@ public sealed unsafe class RouteRun : IDisposable
                 {
                     foreach (var s in PauseForBags("the housing merchant")) yield return s;
                     if (stopRequested) yield break;
-                    if (Plugin.ClientState.TerritoryType != GobletTerritory)
-                    {
-                        Lifestream.Command("goblet 1 1");
-                        foreach (var s in WaitForLifestream(300_000)) yield return s;
-                    }
+                    there = false;
+                    foreach (var s in GoToMist(ok => there = ok)) yield return s;
+                    if (!there) yield break;
                     walked = false;
                     foreach (var s in WalkToMerchant(ok => walked = ok)) yield return s;
                     if (!walked) yield break;
@@ -306,17 +318,63 @@ public sealed unsafe class RouteRun : IDisposable
         yield return Delay(800);
     }
 
+    /// <summary>Travel to Mist ward 1 with Lifestream and stop it as soon as we arrive (the merchant stands by the arrival point).</summary>
+    private IEnumerable<Step> GoToMist(Action<bool> done)
+    {
+        if (Plugin.ClientState.TerritoryType != MistTerritory)
+        {
+            Log($"Lifestream: /li {MistLifestream}");
+            Lifestream.Command(MistLifestream);
+            foreach (var s in WaitForLifestream(300_000, () => Plugin.ClientState.TerritoryType == MistTerritory
+                                                               && !Plugin.Condition[ConditionFlag.BetweenAreas]
+                                                               && Plugin.Objects.LocalPlayer != null)) yield return s;
+            if (Lifestream.IsBusy()) { Log("Arrived in Mist: stopping Lifestream before it walks to the plot."); Lifestream.Abort(); }
+        }
+        var ok = Plugin.ClientState.TerritoryType == MistTerritory;
+        if (!ok) Note("Couldn't get to Mist; the housing merchant items are left over.");
+        done(ok);
+    }
+
+    /// <summary>Wait for vnavmesh to finish the ward's map, find the merchant among the objects around us, walk there.</summary>
     private IEnumerable<Step> WalkToMerchant(Action<bool> done)
     {
-        if (Distance(GobletMerchantPos) < 4f) { done(true); yield break; }
-        yield return WaitFor(Vnavmesh.IsReady, 180_000);
-        if (!Vnavmesh.IsReady()) { Note("vnavmesh wasn't ready; the housing merchant items are left over."); done(false); yield break; }
-        Vnavmesh.MoveCloseTo(GobletMerchantPos, 2.5f);
-        yield return WaitFor(() => Distance(GobletMerchantPos) < 4f, 90_000);
+        // Objects and the navmesh need a moment after arriving.
+        yield return Delay(2500);
+        yield return WaitFor(Vnavmesh.IsFullyReady, 300_000);
+        Log($"vnavmesh ready: {Vnavmesh.IsReady()}, build progress {SafeProgress():0.00}.");
+        if (!Vnavmesh.IsFullyReady()) { Note("vnavmesh didn't finish the map of Mist; the housing merchant items are left over."); done(false); yield break; }
+        yield return Delay(1000);   // let it settle after a fresh build
+
+        var found = FindMerchant();
+        Log($"Housing merchant: {(found == null ? "not found nearby" : $"#{found.Value.Id} at {Fmt(found.Value.Pos)}, {Distance(found.Value.Pos):0.0} away")}. Me at {Where()}.");
+        if (found == null) { Note("Couldn't see a housing merchant near the Mist arrival point; the housing merchant items are left over. Use /lsort where next to it and send me the result."); done(false); yield break; }
+        merchantPos = found.Value.Pos;
+        if (Distance(merchantPos) < 4f) { done(true); yield break; }
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var accepted = Vnavmesh.MoveCloseTo(merchantPos, 2.5f);
+            Log($"Walk attempt {attempt}: vnavmesh accepted {accepted}.");
+            yield return WaitFor(() => !Vnavmesh.PathfindBusy(), 30_000);
+            var points = Vnavmesh.Waypoints();
+            Log($"  route: {points} waypoint(s).");
+            if (points > 0 || Distance(merchantPos) < 4f)
+            {
+                yield return WaitFor(() => Distance(merchantPos) < 4f || (!Vnavmesh.IsMoving() && Vnavmesh.Waypoints() == 0), 90_000);
+                break;
+            }
+            yield return Delay(3000);
+        }
         Vnavmesh.Stop();
-        var ok = Distance(GobletMerchantPos) < 6f;
+        var ok = Distance(merchantPos) < 6f;
+        Log($"Walk done: {Distance(merchantPos):0.0} from the merchant, at {Where()}.");
         if (!ok) Note("Couldn't walk to the housing merchant; its items are left over.");
         done(ok);
+    }
+
+    private static float SafeProgress()
+    {
+        try { return Vnavmesh.BuildProgress(); } catch { return float.NaN; }
     }
 
     private IEnumerable<Step> OpenShop(uint shopId, Action<bool> done)
@@ -326,13 +384,17 @@ public sealed unsafe class RouteRun : IDisposable
         {
             if (!AnyMenuOpen())
             {
-                Interact(GobletMerchant, 8f);
+                var hit = InteractAny(HousingMerchantNpcs, 8f);
+                Log($"Talk to the merchant: {hit}.");
                 yield return WaitFor(() => AnyMenuOpen() || GameUi.IsReady(GameUi.Talk), 5000);
             }
             for (var level = 0; level < 4 && !GameUi.IsReady(NpcBuyRun.ShopAddon); level++)
             {
                 if (GameUi.IsReady(GameUi.Talk)) { GameUi.ClickTalk(); yield return Delay(600); continue; }
-                if (!ClickMenu(targets)) break;
+                var entries = MenuEntries();
+                var clicked = ClickMenu(targets);
+                Log($"  menu [{string.Join(" | ", entries)}] -> {(clicked ? "clicked" : "no match for " + string.Join(" / ", targets))}");
+                if (!clicked) break;
                 yield return WaitFor(() => GameUi.IsReady(NpcBuyRun.ShopAddon) || AnyMenuOpen(), 2500);
                 yield return Delay(400);
             }
@@ -360,6 +422,46 @@ public sealed unsafe class RouteRun : IDisposable
     {
         var me = Plugin.Objects.LocalPlayer;
         return me == null ? float.MaxValue : Vector3.Distance(me.Position, p);
+    }
+
+    public static string Fmt(Vector3 p) => $"({p.X:0.0}, {p.Y:0.0}, {p.Z:0.0})";
+
+    public static string Where()
+    {
+        var me = Plugin.Objects.LocalPlayer;
+        return me == null ? "?" : Fmt(me.Position);
+    }
+
+    /// <summary>The nearest housing merchant among the loaded objects.</summary>
+    public static (uint Id, Vector3 Pos)? FindMerchant()
+    {
+        var me = Plugin.Objects.LocalPlayer;
+        if (me == null) return null;
+        var obj = Plugin.Objects.Where(o => HousingMerchantNpcs.Contains(o.BaseId))
+            .OrderBy(o => Vector3.Distance(o.Position, me.Position)).FirstOrDefault();
+        return obj == null ? null : (obj.BaseId, obj.Position);
+    }
+
+    private static bool InteractAny(uint[] baseIds, float maxDistance)
+    {
+        foreach (var id in baseIds)
+            if (Interact(id, maxDistance)) return true;
+        return false;
+    }
+
+    private static List<string> MenuEntries()
+    {
+        var list = new List<string>();
+        foreach (var name in MenuAddons)
+        {
+            var a = GameUi.Get(name);
+            if (!GameUi.IsReady(a)) continue;
+            var menu = name == GameUi.SelectString
+                ? &((AddonSelectString*)a)->PopupMenu.PopupMenu
+                : &((AddonSelectIconString*)a)->PopupMenu.PopupMenu;
+            for (var i = 0; i < menu->EntryCount; i++) list.Add(GameUi.ReadCString((byte*)menu->EntryNames[i].Value));
+        }
+        return list;
     }
 
     private static bool Interact(uint baseId, float maxDistance)
