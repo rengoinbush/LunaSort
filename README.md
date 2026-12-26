@@ -26,6 +26,11 @@ LunaSort installs through Dalamud (XIVLauncher) from a custom plugin repository.
 
 Updates arrive like any other plugin update.
 
+For the automatic shopping route, add these two repositories the same way and install the plugins from them:
+
+- **Lifestream** (travel): `https://github.com/NightmareXIV/MyDalamudPlugins/raw/main/pluginmaster.json`
+- **vnavmesh** (walking, for the housing merchant): `https://puni.sh/api/repository/veyn`
+
 ## First setup
 
 Tell LunaSort which retainers each item type goes to; this is saved per character, so each of your characters has its own setup.
