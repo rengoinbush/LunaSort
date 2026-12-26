@@ -35,6 +35,8 @@ public sealed unsafe class RouteRun : IDisposable
     /// <summary>ENpcResident ids named "Housing Merchant" (Mist, Goblet, Lavender Beds, Shirogane, Empyreum).</summary>
     public static readonly uint[] HousingMerchantNpcs = [1005634, 1005641, 1005648, 1019102, 1039488];
     private Vector3 merchantPos;
+    /// <summary>Measured in game with /lsort where (Mist ward 1, merchant #1005634): used when the live lookup misses it.</summary>
+    private static readonly Vector3 MistMerchantMeasured = new(-19.1f, 6.0f, 13.1f);
     private const uint MarketBoardObject = 2000442;   // the Ul'dah board Lifestream's "mb" walks to
 
     public bool IsRunning { get; private set; }
@@ -347,8 +349,8 @@ public sealed unsafe class RouteRun : IDisposable
 
         var found = FindMerchant();
         Log($"Housing merchant: {(found == null ? "not found nearby" : $"#{found.Value.Id} at {Fmt(found.Value.Pos)}, {Distance(found.Value.Pos):0.0} away")}. Me at {Where()}.");
-        if (found == null) { Note("Couldn't see a housing merchant near the Mist arrival point; the housing merchant items are left over. Use /lsort where next to it and send me the result."); done(false); yield break; }
-        merchantPos = found.Value.Pos;
+        merchantPos = found?.Pos ?? MistMerchantMeasured;
+        if (found == null) Log($"Using the measured position {Fmt(MistMerchantMeasured)}.");
         if (Distance(merchantPos) < 4f) { done(true); yield break; }
 
         for (var attempt = 1; attempt <= 2; attempt++)
