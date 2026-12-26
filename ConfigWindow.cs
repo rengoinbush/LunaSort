@@ -261,9 +261,10 @@ public sealed unsafe class ConfigWindow : Window
                     ImGui.TableNextColumn();
                     ImGui.TextUnformatted(l.Owned.ToString());
                     ImGui.TableNextColumn();
-                    ImGui.TextUnformatted(l.Marketable ? l.Need.ToString() : "-");
+                    ImGui.TextUnformatted(l.Marketable || l.NpcShop != null ? l.Need.ToString() : "-");
                     ImGui.TableNextColumn();
-                    if (l.Marketable && l.Need > 0 && l.EstimatedCost > 0) ImGui.TextUnformatted(l.EstimatedCost.ToString("N0"));
+                    if (l.NpcShop != null && l.Need > 0) ImGui.TextUnformatted(((long)l.NpcPrice * l.Need).ToString("N0"));
+                    else if (l.Marketable && l.Need > 0 && l.EstimatedCost > 0) ImGui.TextUnformatted(l.EstimatedCost.ToString("N0"));
                     else ImGui.TextDisabled("-");
                     ImGui.TableNextColumn();
                     var (note, warn) = PlanNote(plan, l);
@@ -282,7 +283,7 @@ public sealed unsafe class ConfigWindow : Window
             if (!plan.PricesLoaded) ImGui.TextDisabled("Loading prices from Universalis…");
             else
             {
-                ImGui.TextUnformatted($"Estimated total: {plan.EstimatedTotal:N0} gil for {plan.ToBuy.Count()} item(s) (live prices in game can differ).");
+                ImGui.TextUnformatted($"Market board: estimated {plan.EstimatedTotal:N0} gil for {plan.ToBuy.Count()} item(s) (live prices in game can differ).");
                 if (plan.PriceProblem != null) ImGui.TextColored(new Vector4(0.95f, 0.6f, 0.3f, 1f), plan.PriceProblem);
             }
 
@@ -300,14 +301,63 @@ public sealed unsafe class ConfigWindow : Window
                 if (why != null || busy) ImGui.EndDisabled();
                 if (why != null) { ImGui.SameLine(); ImGui.TextDisabled(why); }
             }
+
+            DrawNpcPart(plan, busy);
         }
 
         DrawBuyResult();
+        DrawNpcResult();
         return changed;
+    }
+
+    private static void DrawNpcPart(ShopPlan plan, bool busy)
+    {
+        var npc = plan.FromNpc.ToList();
+        if (npc.Count == 0) return;
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextUnformatted($"Housing merchant: {npc.Count} item(s), {plan.NpcTotal:N0} gil. These are skipped on the market board.");
+        ImGui.TextDisabled("Talk to a housing merchant, open the shop window it's in, then press the button. Repeat for each window.");
+        foreach (var g in npc.GroupBy(l => l.NpcShop))
+        {
+            ImGui.BulletText($"{g.Key}:");
+            ImGui.SameLine();
+            ImGui.TextWrapped(string.Join(", ", g.Select(l => $"{l.ItemName} x{l.Need}")));
+        }
+        CopyButton("copynpc", npc.Select(l => $"{l.ListName}: {l.Need}"));
+        var run = Plugin.CurrentNpcBuy;
+        if (run is { IsRunning: true })
+        {
+            ImGui.TextUnformatted($"Buying from the shop… {run.Progress}");
+            if (ImGui.Button("Stop##npcstop")) run.RequestStop();
+            return;
+        }
+        var why = NpcBuyRun.CheckCanStart(plan);
+        if (why != null || busy) ImGui.BeginDisabled();
+        if (ImGui.Button("Buy from the open shop window")) Plugin.StartNpcBuy(plan);
+        if (why != null || busy) ImGui.EndDisabled();
+        if (why != null) { ImGui.SameLine(); ImGui.TextDisabled(why); }
+    }
+
+    private static void DrawNpcResult()
+    {
+        var r = NpcBuyRun.Last;
+        if (r == null) return;
+        ImGui.Spacing();
+        ImGui.TextUnformatted($"Last shop window run ({r.Finished:g}): {r.Bought.Count} item(s) for {r.Spent:N0} gil" +
+                              (r.Stopped != null ? $", stopped: {r.Stopped}." : "."));
+        if (r.Bought.Count > 0 && ImGui.TreeNode($"Bought from the shop ({r.Bought.Count})##nb"))
+        {
+            CopyButton("nb", r.Bought);
+            foreach (var x in r.Bought) ImGui.TextUnformatted(x);
+            ImGui.TreePop();
+        }
     }
 
     private static (string Text, bool Warn) PlanNote(ShopPlan plan, ShopLine l)
     {
+        if (l.NpcShop != null)
+            return l.Need == 0 ? ("you have enough", false) : ($"housing merchant: {l.NpcShop}, {l.NpcPrice:N0} each", false);
         if (!l.Marketable) return ("not sold on the market board", true);
         if (l.Need == 0) return ("you have enough", false);
         if (!plan.PricesLoaded) return ("", false);

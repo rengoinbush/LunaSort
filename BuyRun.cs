@@ -93,7 +93,7 @@ public sealed unsafe class BuyRun : IDisposable
         var ver = typeof(BuyRun).Assembly.GetName().Version?.ToString(3) ?? "?";
         log.Info($"LunaSort v{ver} ({(Plugin.PluginInterface.IsTesting ? "testing" : "stable")} channel). Buying on {plan.World}.");
         log.Info($"Plan: {plan.ToBuy.Count()} item(s), estimated {plan.EstimatedTotal:N0} gil. Limits: {ShopList.MaxUnitPrice:N0} gil per item, {ShopList.MaxTimesAverage}x average.");
-        foreach (var l in plan.Lines.Where(l => !l.Marketable)) result.NotOnMarket.Add($"{l.ListName}: {l.Need}");
+        foreach (var l in plan.Lines.Where(l => !l.Marketable && l.NpcShop == null && l.Need > 0)) result.NotOnMarket.Add($"{l.ListName}: {l.Need}");
         result.NotFound.AddRange(plan.NotFound);
         Plugin.MarketBoard.ItemPurchased += OnItemPurchased;
         IsRunning = true;

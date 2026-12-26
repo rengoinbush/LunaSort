@@ -3,7 +3,7 @@
 ## ECommons
 
 A few small window helpers in `GameUi.cs` (firing addon callbacks, clicking the retainer talk bubble,
-reading game text the way `GetText` does) are adapted from ECommons
+reading game text the way `GetText` does, and the gil shop window's values and buy callback from `AddonMaster.Shop`) are adapted from ECommons
 (https://github.com/NightmareXIV/ECommons), used under the MIT License:
 
     MIT License

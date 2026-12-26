@@ -21,7 +21,12 @@ public sealed class ShopLine
     public string ItemName { get; set; } = "";
     public bool Marketable { get; set; }
     public int Owned { get; set; }
-    public int Need => Math.Max(0, Wanted - Owned);
+    public int Need => Math.Max(0, Wanted - Owned - BoughtFromNpc);
+
+    // Sold by the housing merchant: bought there instead of on the market board.
+    public string? NpcShop { get; set; }
+    public uint NpcPrice { get; set; }
+    public int BoughtFromNpc { get; set; }
 
     // From Universalis (estimates; the run uses live listings)
     public long AverageSale { get; set; }          // average sale price on this world (0 = unknown)
@@ -41,7 +46,9 @@ public sealed class ShopPlan
     public bool PricesLoaded { get; set; }
     public string? PriceProblem { get; set; }
 
-    public IEnumerable<ShopLine> ToBuy => Lines.Where(l => l.Marketable && l.Need > 0);
+    public IEnumerable<ShopLine> ToBuy => Lines.Where(l => l.Marketable && l.NpcShop == null && l.Need > 0);
+    public IEnumerable<ShopLine> FromNpc => Lines.Where(l => l.NpcShop != null && l.Need > 0);
+    public long NpcTotal => FromNpc.Sum(l => (long)l.NpcPrice * l.Need);
     public long EstimatedTotal => ToBuy.Sum(l => l.EstimatedCost);
 }
 
@@ -156,6 +163,7 @@ public static class ShopList
                 {
                     ListName = existing.ListName, Section = existing.Section, Wanted = existing.Wanted + count,
                     ItemId = it.RowId, ItemName = existing.ItemName, Marketable = existing.Marketable, Owned = existing.Owned,
+                    NpcShop = existing.NpcShop, NpcPrice = existing.NpcPrice,
                 });
                 continue;
             }
@@ -165,6 +173,8 @@ public static class ShopList
                 ItemId = it.RowId, ItemName = it.Name.ExtractText(),
                 Marketable = it.ItemSearchCategory.RowId != 0,
                 Owned = Owned(ch, it.RowId),
+                NpcShop = HousingMerchant.Find(it.RowId)?.ShopName,
+                NpcPrice = HousingMerchant.Find(it.RowId)?.Price ?? 0,
             });
         }
         return plan;

@@ -55,6 +55,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         run?.Dispose();
         buy?.Dispose();
+        npcBuy?.Dispose();
         Market.Dispose();
         SaveConfigNow();
         retainerMarket.Dispose();
@@ -134,7 +135,7 @@ public sealed class Plugin : IDalamudPlugin
         run.Start();
     }
 
-    public static bool IsBusy => run is { IsRunning: true } || buy is { IsRunning: true };
+    public static bool IsBusy => run is { IsRunning: true } || buy is { IsRunning: true } || npcBuy is { IsRunning: true };
 
     private static BuyRun? buy;
     public static BuyRun? CurrentBuy => buy;
@@ -149,6 +150,20 @@ public sealed class Plugin : IDalamudPlugin
         if (error != null) { Chat.PrintError($"[LunaSort] Can't buy: {error}"); return; }
         buy = new BuyRun(plan, ch);
         buy.Start();
+    }
+
+    private static NpcBuyRun? npcBuy;
+    public static NpcBuyRun? CurrentNpcBuy => npcBuy;
+
+    /// <summary>Buy the plan's housing merchant items from the shop window that is open in game.</summary>
+    public static void StartNpcBuy(ShopPlan? plan)
+    {
+        if (IsBusy) { Chat.PrintError("[LunaSort] Already running."); return; }
+        if (plan == null) return;
+        var error = NpcBuyRun.CheckCanStart(plan);
+        if (error != null) { Chat.PrintError($"[LunaSort] Can't buy: {error}"); return; }
+        npcBuy = new NpcBuyRun(plan);
+        npcBuy.Start();
     }
 
     private void OnCommand(string command, string args)
@@ -184,6 +199,7 @@ public sealed class Plugin : IDalamudPlugin
             case "stop":
                 if (run is { IsRunning: true }) run.RequestStop();
                 else if (buy is { IsRunning: true }) buy.RequestStop();
+                else if (npcBuy is { IsRunning: true }) npcBuy.RequestStop();
                 else Chat.Print("[LunaSort] Nothing is running.");
                 break;
 

@@ -177,11 +177,14 @@ LunaSort's source code is in this repository, so anyone can check it. In short:
   - it buys items from your shopping list on the market board you have open, only after you press
     **Start buying** in the Buy tab, using the game's own purchase request
     (`InfoProxyItemSearch.SendPurchaseRequestPacket`). It skips listings over 1,000,000 gil each or more
-    than 2x the usual price, and stops when your gil or bag space runs out.
+    than 2x the usual price, and stops when your gil or bag space runs out;
+  - it buys shopping-list items that the housing merchant sells from the shop window you have open,
+    only after you press **Buy from the open shop window**, by clicking buy in that window
+    (and "Yes" if the game asks to confirm). It stops when your gil or bag space runs out.
 
   It never discards, sells or trades anything, and never touches equipped gear.
 - **Clicks** retainer windows (select a retainer, "Entrust or withdraw items", quit) during a run or scan,
-  like AutoRetainer does, and searches items in the market board window while buying.
+  like AutoRetainer does, searches items in the market board window while buying, and clicks buy in a housing merchant's shop window when you ask it to.
 - **Internet:** only the Universalis market API (`universalis.app`), and only for item ids on your
   market watch list or shopping list. Nothing about you or your character is sent anywhere.
 - **Files:** its settings file and run logs in `%AppData%\XIVLauncher\pluginConfigs\LunaSort`.
@@ -198,6 +201,7 @@ Where to look in the code:
 | `MarketWatch.cs` | Universalis price checks and alerts |
 | `RetainerMarket.cs` | Listings and sales log (read only) |
 | `ShopList.cs`, `BuyRun.cs` | Reading a shopping list, choosing listings, and buying on the market board |
+| `NpcShop.cs` | Which items the housing merchant sells, and buying them from its shop window |
 | `ConfigWindow.cs`, `LayoutSuggest.cs` | The settings window and layout suggestion |
 
 ## Building and releases
