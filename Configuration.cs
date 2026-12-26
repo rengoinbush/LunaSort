@@ -61,6 +61,9 @@ public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
 
+    /// <summary>Settings migrations already applied (2 = route hop amounts lowered to 10,000).</summary>
+    public int SettingsRevision { get; set; } = 0;
+
     /// <summary>Settings per character, keyed by content id.</summary>
     public Dictionary<ulong, CharacterConfig> Characters { get; set; } = new();
 
@@ -104,9 +107,9 @@ public class Configuration : IPluginConfiguration
     public string LastShopList { get; set; } = "";
 
     /// <summary>Shopping route: a world is only added when it saves at least this much gil.</summary>
-    public long HopCostWorld { get; set; } = 50_000;
+    public long HopCostWorld { get; set; } = 10_000;
     /// <summary>Same, for a world in the other data center(s) of your region.</summary>
-    public long HopCostDataCenter { get; set; } = 150_000;
+    public long HopCostDataCenter { get; set; } = 10_000;
     /// <summary>Skip an item when the live price is this many percent over what the plan counted on.</summary>
     public int PriceDriftPercent { get; set; } = 20;
     /// <summary>Bag slots to leave free while buying.</summary>

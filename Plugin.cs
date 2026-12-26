@@ -36,6 +36,13 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        if (Config.SettingsRevision < 2)
+        {
+            // 0.4.8: hop amounts lowered to 10,000 for every world, unless someone had already changed them.
+            if (Config.HopCostWorld == 50_000) Config.HopCostWorld = 10_000;
+            if (Config.HopCostDataCenter == 150_000) Config.HopCostDataCenter = 10_000;
+            Config.SettingsRevision = 2;
+        }
         Market = new MarketWatch();
         retainerMarket = new RetainerMarket();
         configWindow = new ConfigWindow();
