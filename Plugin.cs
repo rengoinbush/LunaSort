@@ -22,6 +22,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static INotificationManager Notifications { get; private set; } = null!;
     [PluginService] public static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] public static IMarketBoard MarketBoard { get; private set; } = null!;
+    [PluginService] public static IObjectTable Objects { get; private set; } = null!;
 
     private const string Command = "/lsort";
 
@@ -56,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
         run?.Dispose();
         buy?.Dispose();
         npcBuy?.Dispose();
+        route?.Dispose();
         Market.Dispose();
         SaveConfigNow();
         retainerMarket.Dispose();
@@ -135,7 +137,7 @@ public sealed class Plugin : IDalamudPlugin
         run.Start();
     }
 
-    public static bool IsBusy => run is { IsRunning: true } || buy is { IsRunning: true } || npcBuy is { IsRunning: true };
+    public static bool IsBusy => run is { IsRunning: true } || buy is { IsRunning: true } || npcBuy is { IsRunning: true } || route is { IsRunning: true, Paused: false };
 
     private static BuyRun? buy;
     public static BuyRun? CurrentBuy => buy;
@@ -150,6 +152,33 @@ public sealed class Plugin : IDalamudPlugin
         if (error != null) { Chat.PrintError($"[LunaSort] Can't buy: {error}"); return; }
         buy = new BuyRun(plan, ch);
         buy.Start();
+    }
+
+    /// <summary>The shopping plan made in the Buy tab.</summary>
+    public static ShopPlan? CurrentPlan { get; set; }
+
+    private static RouteRun? route;
+    public static RouteRun? CurrentRoute => route;
+
+    /// <summary>Travel the whole shopping route (needs Lifestream; vnavmesh for the housing merchant).</summary>
+    public static void StartRoute(ShopPlan? plan)
+    {
+        if (IsBusy || route is { IsRunning: true }) { Chat.PrintError("[LunaSort] Already running."); return; }
+        var ch = CurrentCharacter;
+        if (ch == null || plan == null) return;
+        var error = RouteRun.CheckCanStart(plan);
+        if (error != null) { Chat.PrintError($"[LunaSort] Can't start the route: {error}"); return; }
+        route = new RouteRun(plan, ch);
+        route.Start();
+    }
+
+    /// <summary>Carry on after the bags were full.</summary>
+    public static void Continue()
+    {
+        if (route is { IsRunning: true, Paused: true }) { route.Continue(); return; }
+        if (BuyRun.Last?.Stopped == BuyRun.BagsFull && GameUi.IsReady("ItemSearch")) { StartBuy(CurrentPlan); return; }
+        if (NpcBuyRun.Last?.Stopped == BuyRun.BagsFull && GameUi.IsReady(NpcBuyRun.ShopAddon)) { StartNpcBuy(CurrentPlan); return; }
+        Chat.Print("[LunaSort] Nothing is paused (for buying, open the market board or shop window again first).");
     }
 
     private static NpcBuyRun? npcBuy;
@@ -187,6 +216,14 @@ public sealed class Plugin : IDalamudPlugin
                 configWindow.ShowMarket();
                 break;
 
+            case "continue":
+                Continue();
+                break;
+
+            case "route":
+                StartRoute(CurrentPlan);
+                break;
+
             case "buy":
                 configWindow.ShowBuy();
                 break;
@@ -197,14 +234,15 @@ public sealed class Plugin : IDalamudPlugin
                 break;
 
             case "stop":
-                if (run is { IsRunning: true }) run.RequestStop();
+                if (route is { IsRunning: true }) route.RequestStop();
+                else if (run is { IsRunning: true }) run.RequestStop();
                 else if (buy is { IsRunning: true }) buy.RequestStop();
                 else if (npcBuy is { IsRunning: true }) npcBuy.RequestStop();
                 else Chat.Print("[LunaSort] Nothing is running.");
                 break;
 
             default:
-                Chat.PrintError("[LunaSort] Use /lsort, /lsort run, /lsort scan, /lsort stop, /lsort market, /lsort buy or /lsort check.");
+                Chat.PrintError("[LunaSort] Use /lsort, /lsort run, /lsort scan, /lsort stop, /lsort market, /lsort buy, /lsort route, /lsort continue or /lsort check.");
                 break;
         }
     }

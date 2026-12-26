@@ -103,6 +103,15 @@ public class Configuration : IPluginConfiguration
     /// <summary>The shopping list last pasted in the Buy tab.</summary>
     public string LastShopList { get; set; } = "";
 
+    /// <summary>Shopping route: a world is only added when it saves at least this much gil.</summary>
+    public long HopCostWorld { get; set; } = 50_000;
+    /// <summary>Same, for a world in the other data center(s) of your region.</summary>
+    public long HopCostDataCenter { get; set; } = 150_000;
+    /// <summary>Skip an item when the live price is this many percent over what the plan counted on.</summary>
+    public int PriceDriftPercent { get; set; } = 20;
+    /// <summary>Bag slots to leave free while buying.</summary>
+    public int BuyKeepFreeSlots { get; set; } = 0;
+
     /// <summary>Timeout for a window step (opening a retainer, menus).</summary>
     public int WindowTimeoutMs { get; set; } = 10000;
 

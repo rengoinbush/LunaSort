@@ -25,6 +25,7 @@ public sealed class BuyResult
     public List<string> Short { get; } = new();
     public List<string> NotFound { get; } = new();
     public List<string> Extra { get; } = new();
+    public List<(string Line, string Note)> PriceRose { get; } = new();
     public long Spent { get; set; }
     public string? Stopped { get; set; }
     public DateTime Finished { get; set; }
@@ -52,7 +53,15 @@ public sealed unsafe class BuyRun : IDisposable
 
     private readonly ShopPlan plan;
     private readonly CharacterConfig ch;
-    private readonly BuyResult result = new();
+    private readonly BuyResult result;
+    private readonly bool addNotes;
+    private readonly bool routeMode;
+
+    private IEnumerable<ShopLine> Here() =>
+        plan.ToBuyOn(world).Where(l => !routeMode || l.RouteWorld != 0 || plan.Route.Count == 0);
+    private uint world;
+
+    public const string BagsFull = "your bags are full";
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Random rng = new();
     private IEnumerator<Step>? flow;
@@ -67,23 +76,35 @@ public sealed unsafe class BuyRun : IDisposable
     private const long ListingWaitMs = 8000;
     private const long PurchaseWaitMs = 6000;
 
-    public BuyRun(ShopPlan plan, CharacterConfig ch)
+    /// <param name="into">Collect results here (the shopping route shares one result for all worlds).</param>
+    public BuyRun(ShopPlan plan, CharacterConfig ch, BuyResult? into = null)
     {
         this.plan = plan;
         this.ch = ch;
+        result = into ?? new BuyResult();
+        routeMode = into != null;
+        addNotes = into == null || (into.Bought.Count == 0 && into.NotOnMarket.Count == 0 && into.NotFound.Count == 0);
     }
+
+    public BuyResult Result => result;
+
+    public static uint CurrentWorld => Plugin.PlayerState.CurrentWorld.IsValid ? Plugin.PlayerState.CurrentWorld.RowId : 0;
+    public static int KeepFree => Math.Max(0, Plugin.Config.BuyKeepFreeSlots);
 
     private long Now => clock.ElapsedMilliseconds;
 
     public static string? CheckCanStart(ShopPlan? plan)
     {
         if (plan == null || !plan.ToBuy.Any()) return "Make a plan with something to buy first.";
+        var here = CurrentWorld;
+        if (!plan.ToBuyOn(here).Any())
+        {
+            var next = plan.Route.FirstOrDefault(r => plan.ToBuyOn(r.WorldId).Any());
+            return next != null ? $"Nothing on the route for this world; next is {next.World}." : "Nothing on the route for this world.";
+        }
         if (!GameUi.IsReady("ItemSearch")) return "Open the market board first (the item search window).";
         if (Plugin.Condition[ConditionFlag.InCombat]) return "You're in combat.";
-        var world = Plugin.PlayerState.CurrentWorld;
-        if (world.IsValid && plan.WorldId != 0 && world.RowId != plan.WorldId)
-            return $"The plan was made on {plan.World}; make it again on this world.";
-        if (Inventory.FreeSlots(Inventory.PlayerBags) < 1) return "Your bags are full.";
+        if (Inventory.FreeSlots(Inventory.PlayerBags) < 1 + KeepFree) return KeepFree > 0 ? $"Your bags are full (keeping {KeepFree} free)." : "Your bags are full.";
         return null;
     }
 
@@ -91,10 +112,15 @@ public sealed unsafe class BuyRun : IDisposable
     {
         log = new RunLog();
         var ver = typeof(BuyRun).Assembly.GetName().Version?.ToString(3) ?? "?";
-        log.Info($"LunaSort v{ver} ({(Plugin.PluginInterface.IsTesting ? "testing" : "stable")} channel). Buying on {plan.World}.");
-        log.Info($"Plan: {plan.ToBuy.Count()} item(s), estimated {plan.EstimatedTotal:N0} gil. Limits: {ShopList.MaxUnitPrice:N0} gil per item, {ShopList.MaxTimesAverage}x average.");
-        foreach (var l in plan.Lines.Where(l => !l.Marketable && l.NpcShop == null && l.Need > 0)) result.NotOnMarket.Add($"{l.ListName}: {l.Need}");
-        result.NotFound.AddRange(plan.NotFound);
+        world = CurrentWorld;
+        var here = Here().ToList();
+        log.Info($"LunaSort v{ver} ({(Plugin.PluginInterface.IsTesting ? "testing" : "stable")} channel). Buying on {ShopList.WorldName(world)} (plan made on {plan.World}).");
+        log.Info($"This world: {here.Count} item(s), estimated {here.Sum(l => l.EstimatedCost):N0} gil. Limits: {ShopList.MaxUnitPrice:N0} gil per item, {ShopList.MaxTimesAverage}x average, {Plugin.Config.PriceDriftPercent}% over plan.");
+        if (addNotes)
+        {
+            foreach (var l in plan.Lines.Where(l => !l.Marketable && l.NpcShop == null && l.Need > 0)) result.NotOnMarket.Add($"{l.ListName}: {l.Need}");
+            result.NotFound.AddRange(plan.NotFound);
+        }
         Plugin.MarketBoard.ItemPurchased += OnItemPurchased;
         IsRunning = true;
         flow = Flow().GetEnumerator();
@@ -134,7 +160,9 @@ public sealed unsafe class BuyRun : IDisposable
         result.Finished = DateTime.Now;
         Last = result;
         var bought = result.Bought.Count;
-        Say(reason == null
+        if (reason == BagsFull)
+            Say($"Paused: {reason}. Empty some bag slots, then press Continue in the Buy tab (or /lsort continue). It carries on where it stopped.");
+        else Say(reason == null
             ? $"Buying done: {bought} item(s) bought for {result.Spent:N0} gil. See the Buy tab for what was skipped."
             : $"Buying stopped ({reason}): {bought} item(s) bought for {result.Spent:N0} gil. See the Buy tab.");
         log?.Dispose();
@@ -177,8 +205,9 @@ public sealed unsafe class BuyRun : IDisposable
 
     private IEnumerable<Step> Flow()
     {
-        var estimate = plan.EstimatedTotal;
-        var lines = plan.ToBuy.ToList();
+        var lines = Here().ToList();
+        var estimate = lines.Sum(l => l.EstimatedCost);
+        var spentBefore = result.Spent;
         for (var n = 0; n < lines.Count; n++)
         {
             var line = lines[n];
@@ -207,7 +236,15 @@ public sealed unsafe class BuyRun : IDisposable
                     else result.Short.Add($"{line.ListName}: {need - bought}");
                     break;
                 }
-                var allowed = all.Where(o => ShopList.Allowed(o.UnitPrice, line.AverageSale)).ToList();
+                var underLimits = all.Where(o => ShopList.Allowed(o.UnitPrice, line.AverageSale)).ToList();
+                var maxUnit = line.RouteMaxUnit > 0 ? (long)line.RouteMaxUnit * (100 + Math.Max(0, Plugin.Config.PriceDriftPercent)) / 100 : long.MaxValue;
+                var allowed = underLimits.Where(o => o.UnitPrice <= maxUnit).ToList();
+                if (allowed.Count == 0 && underLimits.Count > 0)
+                {
+                    result.PriceRose.Add(($"{line.ListName}: {need - bought}", $"now {underLimits.Min(o => o.UnitPrice):N0} each, plan counted on up to {line.RouteMaxUnit:N0}"));
+                    log?.Info($"Skipped: price went up (cheapest {underLimits.Min(o => o.UnitPrice):N0}, plan {line.RouteMaxUnit:N0}).");
+                    break;
+                }
                 if (allowed.Count == 0)
                 {
                     var under1M = all.Any(o => o.UnitPrice <= ShopList.MaxUnitPrice);
@@ -222,9 +259,9 @@ public sealed unsafe class BuyRun : IDisposable
                 foreach (var offer in chosen)
                 {
                     // Safety checks before every purchase.
-                    if (Gil() < offer.Total) { End("not enough gil"); yield break; }
-                    if (Inventory.FreeSlots(Inventory.PlayerBags) < 1) { End("your bags are full"); yield break; }
-                    if (estimate > 0 && result.Spent + offer.Total > estimate * 3 / 2 + 50_000)
+                    if (Gil() < offer.Total) { NotePartial(line, bought); End("not enough gil"); yield break; }
+                    if (Inventory.FreeSlots(Inventory.PlayerBags) < 1 + KeepFree) { NotePartial(line, bought); End(BagsFull); yield break; }
+                    if (estimate > 0 && result.Spent - spentBefore + offer.Total > estimate * 3 / 2 + 50_000)
                     {
                         End($"spending would go well over the estimate ({estimate:N0} gil)");
                         yield break;
@@ -234,6 +271,7 @@ public sealed unsafe class BuyRun : IDisposable
                     foreach (var s in Buy(line, offer, r => ok = r)) yield return s;
                     if (!ok) { failed = true; break; }
                     bought += (int)offer.Quantity;
+                    line.BoughtOnMb += (int)offer.Quantity;
                     result.Spent += offer.Total;
                     yield return Jitter(900, 1500);
                     if (need - bought <= 0) break;
@@ -257,6 +295,11 @@ public sealed unsafe class BuyRun : IDisposable
                 result.Short.Add($"{line.ListName}: {need - bought}");
             yield return Jitter(1200, 2000);
         }
+    }
+
+    private void NotePartial(ShopLine line, int bought)
+    {
+        if (bought > 0) result.Bought.Add($"{line.ListName}: {bought}");
     }
 
     private string ElsewhereNote(ShopLine l) =>

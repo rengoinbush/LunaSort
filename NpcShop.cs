@@ -89,7 +89,8 @@ public sealed unsafe class NpcBuyRun : IDisposable
     public string Progress { get; private set; } = "";
 
     private readonly ShopPlan plan;
-    private readonly NpcBuyResult result = new();
+    private readonly NpcBuyResult result;
+    public NpcBuyResult Result => result;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly Random rng = new();
     private IEnumerator<Step>? flow;
@@ -97,7 +98,11 @@ public sealed unsafe class NpcBuyRun : IDisposable
     private bool stopRequested;
     private RunLog? log;
 
-    public NpcBuyRun(ShopPlan plan) => this.plan = plan;
+    public NpcBuyRun(ShopPlan plan, NpcBuyResult? into = null)
+    {
+        this.plan = plan;
+        result = into ?? new NpcBuyResult();
+    }
 
     private long Now => clock.ElapsedMilliseconds;
 
@@ -106,7 +111,7 @@ public sealed unsafe class NpcBuyRun : IDisposable
         if (plan == null || !plan.FromNpc.Any()) return "Nothing in the plan comes from the housing merchant.";
         if (!GameUi.IsReady(ShopAddon)) return "Talk to a housing merchant and open one of its shop windows first.";
         if (Plugin.Condition[ConditionFlag.InCombat]) return "You're in combat.";
-        if (Inventory.FreeSlots(Inventory.PlayerBags) < 1) return "Your bags are full.";
+        if (Inventory.FreeSlots(Inventory.PlayerBags) < 1 + BuyRun.KeepFree) return "Your bags are full.";
         if (!plan.FromNpc.Any(l => ShopIndex(l.ItemId) >= 0)) return "None of the plan's items are in this shop window; open another category.";
         return null;
     }
@@ -143,7 +148,9 @@ public sealed unsafe class NpcBuyRun : IDisposable
         result.Stopped = reason;
         result.Finished = DateTime.Now;
         Last = result;
-        Say(reason == null
+        if (reason == BuyRun.BagsFull)
+            Say($"Paused: {reason}. Empty some bag slots, then press Continue in the Buy tab (or /lsort continue).");
+        else Say(reason == null
             ? $"Shop buying done: {result.Bought.Count} item(s) for {result.Spent:N0} gil."
             : $"Shop buying stopped ({reason}): {result.Bought.Count} item(s) for {result.Spent:N0} gil.");
         log?.Dispose();
@@ -195,13 +202,13 @@ public sealed unsafe class NpcBuyRun : IDisposable
             while (bought < want)
             {
                 var qty = Math.Min(want - bought, (int)Math.Min(stack, MaxPerPurchase));
-                var free = Inventory.FreeSlots(Inventory.PlayerBags);
+                var free = Inventory.FreeSlots(Inventory.PlayerBags) - BuyRun.KeepFree;
                 if (stack == 1) qty = Math.Min(qty, free);
-                if (qty <= 0 || free < 1) { End("your bags are full"); yield break; }
+                if (qty <= 0 || free < 1) { if (bought > 0) result.Bought.Add($"{line.ListName}: {bought}"); End(BuyRun.BagsFull); yield break; }
                 if (price > 0 && Gil() < (long)price * qty)
                 {
                     qty = (int)Math.Min(qty, Gil() / price);
-                    if (qty <= 0) { End("not enough gil"); yield break; }
+                    if (qty <= 0) { if (bought > 0) result.Bought.Add($"{line.ListName}: {bought}"); End("not enough gil"); yield break; }
                 }
 
                 var before = CountInBags(line.ItemId);

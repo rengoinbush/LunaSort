@@ -21,7 +21,19 @@ public sealed class ShopLine
     public string ItemName { get; set; } = "";
     public bool Marketable { get; set; }
     public int Owned { get; set; }
-    public int Need => Math.Max(0, Wanted - Owned - BoughtFromNpc);
+    public int Need => Math.Max(0, Wanted - Owned - BoughtFromNpc - BoughtOnMb);
+    public int BoughtOnMb { get; set; }
+    public uint StackSize { get; set; } = 1;
+
+    /// <summary>Bag slots <paramref name="qty"/> of this item take at most.</summary>
+    public int SlotsFor(int qty) => qty <= 0 ? 0 : StackSize <= 1 ? qty : (int)((qty + StackSize - 1) / StackSize);
+
+    // Route (from Universalis listings across your region)
+    public Dictionary<uint, WorldOption> Worlds { get; } = new();   // worlds that have enough, and what it costs there
+    public uint PartialWorld { get; set; }                          // when no world has enough: the one with the most
+    public WorldOption PartialOption { get; set; }
+    public uint RouteWorld { get; set; }                            // where the route buys it (0 = nowhere known)
+    public uint RouteMaxUnit { get; set; }                          // highest unit price the plan counted on
 
     // Sold by the housing merchant: bought there instead of on the market board.
     public string? NpcShop { get; set; }
@@ -50,6 +62,19 @@ public sealed class ShopPlan
     public IEnumerable<ShopLine> FromNpc => Lines.Where(l => l.NpcShop != null && l.Need > 0);
     public long NpcTotal => FromNpc.Sum(l => (long)l.NpcPrice * l.Need);
     public long EstimatedTotal => ToBuy.Sum(l => l.EstimatedCost);
+
+    public string Region { get; set; } = "";
+    public string HomeDataCenter { get; set; } = "";
+    public List<RouteStop> Route { get; } = new();
+    public long SingleWorldTotal { get; set; }   // everything on the world you made the plan on (0 = not possible there)
+
+    /// <summary>Items the route buys on <paramref name="worldId"/> (items with no known world go to the plan's world).</summary>
+    public IEnumerable<ShopLine> ToBuyOn(uint worldId) =>
+        ToBuy.Where(l => l.RouteWorld == worldId || (l.RouteWorld == 0 && worldId == WorldId));
+
+    /// <summary>Bag slots the whole list may need (worst case: nothing stacks onto what you already carry).</summary>
+    public int SlotsNeeded =>
+        ToBuy.Sum(l => l.SlotsFor(Math.Max(l.Need, l.EstimatedQty))) + FromNpc.Sum(l => l.SlotsFor(l.Need));
 }
 
 /// <summary>A market board listing, either live (in game) or from Universalis.</summary>
@@ -163,7 +188,7 @@ public static class ShopList
                 {
                     ListName = existing.ListName, Section = existing.Section, Wanted = existing.Wanted + count,
                     ItemId = it.RowId, ItemName = existing.ItemName, Marketable = existing.Marketable, Owned = existing.Owned,
-                    NpcShop = existing.NpcShop, NpcPrice = existing.NpcPrice,
+                    NpcShop = existing.NpcShop, NpcPrice = existing.NpcPrice, StackSize = existing.StackSize,
                 });
                 continue;
             }
@@ -173,6 +198,7 @@ public static class ShopList
                 ItemId = it.RowId, ItemName = it.Name.ExtractText(),
                 Marketable = it.ItemSearchCategory.RowId != 0,
                 Owned = Owned(ch, it.RowId),
+                StackSize = Math.Max(1u, it.StackSize),
                 NpcShop = HousingMerchant.Find(it.RowId)?.ShopName,
                 NpcPrice = HousingMerchant.Find(it.RowId)?.Price ?? 0,
             });
@@ -223,17 +249,27 @@ public static class ShopList
 
     // ---------- Universalis estimates ----------
 
-    /// <summary>Fill averages, estimated cost and cheapest world in the data center (background thread).</summary>
+    /// <summary>
+    /// Fill averages (your world), what each item costs on every world in your region, and the route
+    /// (background thread).
+    /// </summary>
     public static async Task LoadPricesAsync(ShopPlan plan, CancellationToken ct)
     {
         var lines = plan.ToBuy.ToList();
         if (lines.Count == 0 || plan.World.Length == 0) { plan.PricesLoaded = true; return; }
         try
         {
-            foreach (var chunk in lines.Chunk(100))
+            var dcs = await RoutePlanner.DataCentersAsync(ct);
+            var home = dcs.FirstOrDefault(d => d.Worlds.Contains(plan.WorldId));
+            plan.HomeDataCenter = home?.Name ?? "";
+            plan.Region = home?.Region ?? "";
+            var regionWorlds = dcs.Where(d => d.Region == plan.Region).SelectMany(d => d.Worlds).ToHashSet();
+            var scope = plan.Region.Length > 0 ? plan.Region : plan.World;
+
+            foreach (var chunk in lines.Chunk(50))
             {
                 var ids = string.Join(',', chunk.Select(l => l.ItemId).Distinct());
-                // Averages and cheapest world in the data center.
+                // Averages on your world, and the cheapest world in your data center.
                 using (var doc = await GetJson($"https://universalis.app/api/v2/aggregated/{Uri.EscapeDataString(plan.World)}/{ids}", ct))
                 {
                     if (doc.RootElement.TryGetProperty("results", out var results))
@@ -257,41 +293,58 @@ public static class ShopList
                             }
                         }
                 }
-                // Current listings on this world, for the cost estimate.
-                using (var doc = await GetJson($"https://universalis.app/api/v2/{Uri.EscapeDataString(plan.World)}/{ids}?listings=50&entries=0", ct))
+                // Current listings on every world in your region.
+                using (var doc = await GetJson($"https://universalis.app/api/v2/{Uri.EscapeDataString(scope)}/{ids}?listings=200&entries=0", ct))
                 {
                     var items = doc.RootElement.TryGetProperty("items", out var it) ? it.EnumerateObject().Select(p => p.Value).ToList()
                         : new List<JsonElement> { doc.RootElement };
                     foreach (var item in items)
                     {
                         if (!item.TryGetProperty("itemID", out var idEl) || !idEl.TryGetUInt32(out var id)) continue;
-                        var offers = new List<Offer>();
+                        var byWorld = new Dictionary<uint, List<Offer>>();
                         if (item.TryGetProperty("listings", out var ls))
                             foreach (var x in ls.EnumerateArray())
                             {
                                 if (x.TryGetProperty("onMannequin", out var mq) && mq.ValueKind == JsonValueKind.True) continue;
                                 var unit = x.TryGetProperty("pricePerUnit", out var pu) && pu.TryGetUInt32(out var u) ? u : 0u;
                                 var qty = x.TryGetProperty("quantity", out var qt) && qt.TryGetUInt32(out var qv) ? qv : 0u;
+                                var world = x.TryGetProperty("worldID", out var wi) && wi.TryGetUInt32(out var wv) ? wv : plan.WorldId;
                                 if (unit == 0 || qty == 0) continue;
-                                offers.Add(new Offer(0, unit, qty, (uint)Math.Round(unit * qty * 0.05)));
+                                if (regionWorlds.Count > 0 && !regionWorlds.Contains(world)) continue;
+                                var tax = x.TryGetProperty("tax", out var tx) && tx.TryGetUInt32(out var tv) ? tv : (uint)Math.Round(unit * qty * 0.05);
+                                if (!byWorld.TryGetValue(world, out var list)) byWorld[world] = list = new List<Offer>();
+                                list.Add(new Offer(0, unit, qty, tax));
                             }
                         foreach (var l in chunk.Where(x => x.ItemId == id))
                         {
-                            l.ListedHere = offers.Count > 0;
-                            var ok = offers.Where(o => Allowed(o.UnitPrice, l.AverageSale)).ToList();
-                            var chosen = Choose(ok, l.Need);
-                            l.EstimatedCost = chosen.Sum(o => o.Total);
-                            l.EstimatedQty = (int)chosen.Sum(o => (long)o.Quantity);
+                            l.Worlds.Clear();
+                            l.PartialWorld = 0;
+                            l.ListedHere = byWorld.ContainsKey(plan.WorldId);
+                            foreach (var (world, offers) in byWorld)
+                            {
+                                var ok = offers.Where(o => Allowed(o.UnitPrice, l.AverageSale)).ToList();
+                                if (ok.Count == 0) continue;
+                                var chosen = Choose(ok, l.Need);
+                                var opt = new WorldOption(chosen.Sum(o => o.Total), (int)chosen.Sum(o => (long)o.Quantity),
+                                    chosen.Count == 0 ? 0 : chosen.Max(o => o.UnitPrice));
+                                if (opt.Qty >= l.Need) l.Worlds[world] = opt;
+                                else if (opt.Qty > l.PartialOption.Qty || l.PartialWorld == 0)
+                                {
+                                    l.PartialWorld = world;
+                                    l.PartialOption = opt;
+                                }
+                            }
                         }
                     }
                 }
             }
+            RoutePlanner.Build(plan, dcs, Plugin.Config.HopCostWorld, Plugin.Config.HopCostDataCenter);
             plan.PricesLoaded = true;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception e)
         {
-            plan.PriceProblem = $"Universalis didn't answer ({e.Message}). The run still uses live prices in game.";
+            plan.PriceProblem = $"Universalis didn't answer ({e.Message}). The run still uses live prices in game, on the world you're on.";
             plan.PricesLoaded = true;
             Plugin.Log.Warning($"[LunaSort] Shop prices failed: {e.Message}");
         }
@@ -305,7 +358,7 @@ public static class ShopList
         return e.TryGetProperty("price", out var p) && p.TryGetDouble(out var v) ? (long)Math.Round(v) : 0;
     }
 
-    private static async Task<JsonDocument> GetJson(string url, CancellationToken ct)
+    internal static async Task<JsonDocument> GetJson(string url, CancellationToken ct)
     {
         using var resp = await MarketWatch.Http.GetAsync(url, ct).ConfigureAwait(false);
         if (resp.StatusCode == (HttpStatusCode)429) throw new InvalidOperationException("Universalis asked to slow down");

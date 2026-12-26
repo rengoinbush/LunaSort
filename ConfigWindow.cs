@@ -205,17 +205,18 @@ public sealed unsafe class ConfigWindow : Window
     private bool openBuyTab;
     private string shopText = "";
     private bool shopTextLoaded;
-    private ShopPlan? shopPlan;
+    private static ShopPlan? shopPlan { get => Plugin.CurrentPlan; set => Plugin.CurrentPlan = value; }
 
     private bool DrawBuy(CharacterConfig ch)
     {
         var changed = false;
         if (!shopTextLoaded) { shopText = Plugin.Config.LastShopList; shopTextLoaded = true; }
 
-        ImGui.TextWrapped("Paste a shopping list (MakePlace format) and LunaSort buys it on the market board you have open. " +
-                          "Only the Furniture and Dyes sections are bought. Items you already have in your bags or on your retainers are left out. " +
-                          $"You can only buy on the world you're on. Listings over {ShopList.MaxUnitPrice:N0} gil each, or more than " +
-                          $"{ShopList.MaxTimesAverage:0}x the usual price, are skipped and listed below.");
+        ImGui.TextWrapped("Paste a shopping list (MakePlace format). LunaSort works out the cheapest worlds in your region to buy it on, " +
+                          "and buys what the housing merchant sells from the merchant instead. Only the Furniture and Dyes sections are bought; " +
+                          "items you already have in your bags or on your retainers are left out. " +
+                          $"Listings over {ShopList.MaxUnitPrice:N0} gil each, or more than {ShopList.MaxTimesAverage:0}x the usual price, are skipped and listed below.");
+        DrawRouteSettings(ref changed);
         ImGui.Spacing();
         ImGui.InputTextMultiline("##shoplist", ref shopText, 50_000, new Vector2(-1, 140));
         var busy = Plugin.IsBusy;
@@ -287,17 +288,28 @@ public sealed unsafe class ConfigWindow : Window
                 if (plan.PriceProblem != null) ImGui.TextColored(new Vector4(0.95f, 0.6f, 0.3f, 1f), plan.PriceProblem);
             }
 
+            var free = Inventory.FreeSlots(Inventory.PlayerBags);
+            var slots = plan.SlotsNeeded;
+            var slotText = $"Needs up to {slots} free bag slot(s); you have {free} free" + (BuyRun.KeepFree > 0 ? $" (keeping {BuyRun.KeepFree} free)." : ".");
+            if (free - BuyRun.KeepFree < slots)
+                ImGui.TextColored(new Vector4(0.95f, 0.6f, 0.3f, 1f), slotText + " It will pause when the bags are full; empty them and press Continue.");
+            else ImGui.TextDisabled(slotText);
+
+            if (plan.PricesLoaded) DrawRoute(plan);
+            DrawRouteRun(plan, busy);
+
             var run = Plugin.CurrentBuy;
             if (run is { IsRunning: true })
             {
                 ImGui.TextUnformatted($"Buying… {run.Progress}");
                 if (ImGui.Button("Stop buying")) run.RequestStop();
             }
-            else
+            else if (Plugin.CurrentRoute is not { IsRunning: true })
             {
                 var why = BuyRun.CheckCanStart(plan);
+                var label = BuyRun.Last?.Stopped == BuyRun.BagsFull ? "Continue buying on this world" : "Buy this world's items";
                 if (why != null || busy) ImGui.BeginDisabled();
-                if (ImGui.Button("Start buying")) Plugin.StartBuy(plan);
+                if (ImGui.Button(label)) Plugin.StartBuy(plan);
                 if (why != null || busy) ImGui.EndDisabled();
                 if (why != null) { ImGui.SameLine(); ImGui.TextDisabled(why); }
             }
@@ -308,6 +320,84 @@ public sealed unsafe class ConfigWindow : Window
         DrawBuyResult();
         DrawNpcResult();
         return changed;
+    }
+
+    private static void DrawRouteSettings(ref bool changed)
+    {
+        if (!ImGui.TreeNode("Route and buying settings##routeset")) return;
+        var c = Plugin.Config;
+        var hw = (int)Math.Min(int.MaxValue, c.HopCostWorld);
+        ImGui.SetNextItemWidth(140);
+        if (ImGui.InputInt("Add another world in my data center only if it saves at least (gil)", ref hw, 10_000)) { c.HopCostWorld = Math.Max(0, hw); changed = true; }
+        var hd = (int)Math.Min(int.MaxValue, c.HopCostDataCenter);
+        ImGui.SetNextItemWidth(140);
+        if (ImGui.InputInt("Add a world in another data center only if it saves at least (gil)", ref hd, 10_000)) { c.HopCostDataCenter = Math.Max(0, hd); changed = true; }
+        var drift = c.PriceDriftPercent;
+        ImGui.SetNextItemWidth(140);
+        if (ImGui.InputInt("Skip an item if the live price is more than this % over the plan", ref drift, 5)) { c.PriceDriftPercent = Math.Clamp(drift, 0, 500); changed = true; }
+        var keep = c.BuyKeepFreeSlots;
+        ImGui.SetNextItemWidth(140);
+        if (ImGui.InputInt("Bag slots to keep free while buying", ref keep, 1)) { c.BuyKeepFreeSlots = Math.Clamp(keep, 0, 100); changed = true; }
+        ImGui.TextDisabled("Press Make plan again after changing the route settings.");
+        ImGui.TreePop();
+    }
+
+    private static void DrawRoute(ShopPlan plan)
+    {
+        if (plan.Route.Count == 0) return;
+        var total = plan.EstimatedTotal;
+        var saving = plan.SingleWorldTotal > total ? $", {plan.SingleWorldTotal - total:N0} less than buying it all on {plan.World}" : "";
+        ImGui.TextUnformatted($"Route: {plan.Route.Count} world(s), estimated {total:N0} gil{saving}.");
+        var here = BuyRun.CurrentWorld;
+        foreach (var stop in plan.Route)
+        {
+            var lines = plan.ToBuyOn(stop.WorldId).ToList();
+            var done = lines.Count == 0;
+            var label = $"{stop.World} ({stop.DataCenter}): " + (done ? "done" : $"{lines.Count} item(s), {lines.Sum(l => l.EstimatedCost):N0} gil")
+                        + (stop.WorldId == here ? "  <- you are here" : "");
+            if (done) ImGui.TextDisabled("   " + label);
+            else if (ImGui.TreeNode($"{label}##route{stop.WorldId}"))
+            {
+                CopyButton($"route{stop.WorldId}", lines.Select(l => $"{l.ListName}: {l.Need}"));
+                foreach (var l in lines) ImGui.TextUnformatted($"{l.ItemName} x{l.Need}  ({l.EstimatedCost:N0} gil)");
+                ImGui.TreePop();
+            }
+        }
+    }
+
+    private static void DrawRouteRun(ShopPlan plan, bool busy)
+    {
+        var route = Plugin.CurrentRoute;
+        if (route is { IsRunning: true })
+        {
+            ImGui.TextUnformatted(route.Status);
+            if (route.Paused)
+            {
+                if (ImGui.Button("Continue")) route.Continue();
+                ImGui.SameLine();
+            }
+            if (ImGui.Button("Stop the route")) route.RequestStop();
+            return;
+        }
+        if (route != null && route.Status.Length > 0) ImGui.TextDisabled(route.Status);
+        if (route != null && route.Notes.Count > 0 && ImGui.TreeNode($"Route notes ({route.Notes.Count})##routenotes"))
+        {
+            foreach (var n in route.Notes) ImGui.TextWrapped(n);
+            ImGui.TreePop();
+        }
+        if (!Lifestream.IsAvailable())
+        {
+            ImGui.TextDisabled("Install Lifestream (and vnavmesh for the housing merchant) to let LunaSort travel the route by itself.");
+            return;
+        }
+        var why = RouteRun.CheckCanStart(plan);
+        if (why != null || busy) ImGui.BeginDisabled();
+        if (ImGui.Button("Run the whole route")) Plugin.StartRoute(plan);
+        if (why != null || busy) ImGui.EndDisabled();
+        ImGui.SameLine();
+        ImGui.TextDisabled(why ?? (Vnavmesh.IsAvailable()
+            ? "Housing merchant (Goblet) first, then each world's market board, then home."
+            : "vnavmesh isn't installed: the housing merchant part is skipped."));
     }
 
     private static void DrawNpcPart(ShopPlan plan, bool busy)
@@ -334,7 +424,7 @@ public sealed unsafe class ConfigWindow : Window
         }
         var why = NpcBuyRun.CheckCanStart(plan);
         if (why != null || busy) ImGui.BeginDisabled();
-        if (ImGui.Button("Buy from the open shop window")) Plugin.StartNpcBuy(plan);
+        if (ImGui.Button(NpcBuyRun.Last?.Stopped == BuyRun.BagsFull ? "Continue in the open shop window" : "Buy from the open shop window")) Plugin.StartNpcBuy(plan);
         if (why != null || busy) ImGui.EndDisabled();
         if (why != null) { ImGui.SameLine(); ImGui.TextDisabled(why); }
     }
@@ -362,11 +452,12 @@ public sealed unsafe class ConfigWindow : Window
         if (l.Need == 0) return ("you have enough", false);
         if (!plan.PricesLoaded) return ("", false);
         var elsewhere = l.CheapestElsewhere > 0 ? $"; cheapest in data center: {ShopList.WorldName(l.CheapestElsewhereWorld)} {l.CheapestElsewhere:N0}" : "";
-        if (!l.ListedHere) return ("none listed on this world" + elsewhere, true);
+        if (l.RouteWorld == 0) return ("none listed in your region under the limits" + elsewhere, true);
         if (l.EstimatedCost == 0) return ($"only listings over the limits (average {l.AverageSale:N0})" + elsewhere, true);
-        if (l.EstimatedQty < l.Need) return ($"only {l.EstimatedQty} listed here" + elsewhere, true);
-        if (l.EstimatedQty > l.Need) return ($"buys {l.EstimatedQty} (whole listings)", false);
-        return (l.AverageSale > 0 ? $"average {l.AverageSale:N0} each" : "", false);
+        if (l.EstimatedQty < l.Need) return ($"only {l.EstimatedQty} on {ShopList.WorldName(l.RouteWorld)} (most in your region)", true);
+        var on = l.RouteWorld != 0 && l.RouteWorld != plan.WorldId ? $"on {ShopList.WorldName(l.RouteWorld)}; " : "";
+        if (l.EstimatedQty > l.Need) return ($"{on}buys {l.EstimatedQty} (whole listings)", false);
+        return (on + (l.AverageSale > 0 ? $"average {l.AverageSale:N0} each" : ""), false);
     }
 
     private static void CopyButton(string id, IEnumerable<string> lines)
@@ -394,7 +485,7 @@ public sealed unsafe class ConfigWindow : Window
             }
         }
         Section("Bought", "rb", r.Bought);
-        Section("Not sold on the market board", "rn", r.NotOnMarket, "Gold Saucer, vendors, crafting…");
+        Section("Not sold on the market board or by the housing merchant", "rn", r.NotOnMarket, "Gold Saucer, other vendors, crafting…");
         if (r.NoneListedHere.Count > 0 && ImGui.TreeNode($"None listed on this world ({r.NoneListedHere.Count})##rl"))
         {
             CopyButton("rl", r.NoneListedHere.Select(x => x.Line));
@@ -403,6 +494,14 @@ public sealed unsafe class ConfigWindow : Window
                 ImGui.TextUnformatted(line);
                 if (note.Length > 0) { ImGui.SameLine(); ImGui.TextDisabled($"({note})"); }
             }
+            ImGui.TreePop();
+        }
+        if (r.PriceRose.Count > 0 && ImGui.TreeNode($"Price went up since the plan ({r.PriceRose.Count})##rp"))
+        {
+            CopyButton("rp", r.PriceRose.Select(x => x.Line));
+            ImGui.SameLine();
+            ImGui.TextDisabled("make the plan again to find another world");
+            foreach (var (line, note) in r.PriceRose) { ImGui.TextUnformatted(line); ImGui.SameLine(); ImGui.TextDisabled($"({note})"); }
             ImGui.TreePop();
         }
         Section($"Over {ShopList.MaxUnitPrice:N0} gil each", "r1m", r.Over1M);

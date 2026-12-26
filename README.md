@@ -185,8 +185,11 @@ LunaSort's source code is in this repository, so anyone can check it. In short:
   It never discards, sells or trades anything, and never touches equipped gear.
 - **Clicks** retainer windows (select a retainer, "Entrust or withdraw items", quit) during a run or scan,
   like AutoRetainer does, searches items in the market board window while buying, and clicks buy in a housing merchant's shop window when you ask it to.
+- **Other plugins:** only if you press **Run the whole route** in the Buy tab, it asks Lifestream to travel
+  (world and data center travel within your region, and its `/li <world> mb` market board trip) and
+  vnavmesh to walk to the Goblet housing merchant, over their public IPC. Without them nothing travels.
 - **Internet:** only the Universalis market API (`universalis.app`), and only for item ids on your
-  market watch list or shopping list. Nothing about you or your character is sent anywhere.
+  market watch list or shopping list (plus its public list of data centers). Nothing about you or your character is sent anywhere.
 - **Files:** its settings file and run logs in `%AppData%\XIVLauncher\pluginConfigs\LunaSort`.
 - **Idle:** no work per frame unless a run or scan is active.
 
@@ -202,6 +205,7 @@ Where to look in the code:
 | `RetainerMarket.cs` | Listings and sales log (read only) |
 | `ShopList.cs`, `BuyRun.cs` | Reading a shopping list, choosing listings, and buying on the market board |
 | `NpcShop.cs` | Which items the housing merchant sells, and buying them from its shop window |
+| `Route.cs`, `RouteRun.cs`, `TravelIpc.cs` | Choosing the cheapest worlds, and travelling the route with Lifestream and vnavmesh |
 | `ConfigWindow.cs`, `LayoutSuggest.cs` | The settings window and layout suggestion |
 
 ## Building and releases
