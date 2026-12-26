@@ -34,6 +34,9 @@ public sealed class ShopLine
     public WorldOption PartialOption { get; set; }
     public uint RouteWorld { get; set; }                            // where the route buys it (0 = nowhere known)
     public uint RouteMaxUnit { get; set; }                          // highest unit price the plan counted on
+    public HashSet<uint> FailedWorlds { get; } = new();              // worlds where buying it fell short (skipped next round)
+    public bool Stale { get; set; }                                  // estimate is from before a buying attempt
+    public int Have => Owned + BoughtFromNpc + BoughtOnMb;
 
     // Sold by the housing merchant: bought there instead of on the market board.
     public string? NpcShop { get; set; }
@@ -66,6 +69,7 @@ public sealed class ShopPlan
     public string Region { get; set; } = "";
     public string HomeDataCenter { get; set; } = "";
     public List<RouteStop> Route { get; } = new();
+    public uint RouteFrom { get; set; }          // the world the route was worked out from
     public long SingleWorldTotal { get; set; }   // everything on the world you made the plan on (0 = not possible there)
 
     /// <summary>Items the route buys on <paramref name="worldId"/> (items with no known world go to the plan's world).</summary>
@@ -253,7 +257,7 @@ public static class ShopList
     /// Fill averages (your world), what each item costs on every world in your region, and the route
     /// (background thread).
     /// </summary>
-    public static async Task LoadPricesAsync(ShopPlan plan, CancellationToken ct)
+    public static async Task LoadPricesAsync(ShopPlan plan, CancellationToken ct, uint currentWorld = 0)
     {
         var lines = plan.ToBuy.ToList();
         if (lines.Count == 0 || plan.World.Length == 0) { plan.PricesLoaded = true; return; }
@@ -269,6 +273,16 @@ public static class ShopList
             foreach (var chunk in lines.Chunk(50))
             {
                 var ids = string.Join(',', chunk.Select(l => l.ItemId).Distinct());
+                foreach (var l in chunk)
+                {
+                    l.Worlds.Clear();
+                    l.PartialWorld = 0;
+                    l.PartialOption = default;
+                    l.RouteWorld = 0;
+                    l.EstimatedCost = 0;
+                    l.EstimatedQty = 0;
+                    l.RouteMaxUnit = 0;
+                }
                 // Averages on your world, and the cheapest world in your data center.
                 using (var doc = await GetJson($"https://universalis.app/api/v2/aggregated/{Uri.EscapeDataString(plan.World)}/{ids}", ct))
                 {
@@ -317,11 +331,11 @@ public static class ShopList
                             }
                         foreach (var l in chunk.Where(x => x.ItemId == id))
                         {
-                            l.Worlds.Clear();
-                            l.PartialWorld = 0;
                             l.ListedHere = byWorld.ContainsKey(plan.WorldId);
+                            l.Stale = false;
                             foreach (var (world, offers) in byWorld)
                             {
+                                if (l.FailedWorlds.Contains(world)) continue;
                                 var ok = offers.Where(o => Allowed(o.UnitPrice, l.AverageSale)).ToList();
                                 if (ok.Count == 0) continue;
                                 var chosen = Choose(ok, l.Need);
@@ -338,7 +352,7 @@ public static class ShopList
                     }
                 }
             }
-            RoutePlanner.Build(plan, dcs, Plugin.Config.HopCostWorld, Plugin.Config.HopCostDataCenter);
+            RoutePlanner.Build(plan, dcs, Plugin.Config.HopCostWorld, Plugin.Config.HopCostDataCenter, currentWorld);
             plan.PricesLoaded = true;
         }
         catch (OperationCanceledException) { throw; }

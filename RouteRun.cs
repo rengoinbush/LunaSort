@@ -39,6 +39,9 @@ public sealed unsafe class RouteRun : IDisposable
     private static readonly Vector3 MistMerchantMeasured = new(-19.1f, 6.0f, 13.1f);
     private const uint MarketBoardObject = 2000442;   // the Ul'dah board Lifestream's "mb" walks to
 
+    /// <summary>Extra rounds for items that fell short (Universalis can be hours behind).</summary>
+    public const int MaxExtraRounds = 2;
+
     public bool IsRunning { get; private set; }
     public bool Paused { get; private set; }
     public string Status { get; private set; } = "";
@@ -198,37 +201,73 @@ public sealed unsafe class RouteRun : IDisposable
             if (stopRequested) yield break;
         }
 
-        // 2. Market board worlds.
-        var stops = plan.Route.Count > 0 ? plan.Route.ToList()
-            : new List<RouteStop> { new() { WorldId = plan.WorldId, World = plan.World } };
-        foreach (var stop in stops)
+        // 2. Market board worlds, then up to MaxExtraRounds rounds for what's left (fresh prices, skipping worlds that fell short).
+        for (var round = 0; round <= MaxExtraRounds && !stopRequested; round++)
         {
-            while (plan.ToBuyOn(stop.WorldId).Any(l => l.RouteWorld != 0 || plan.Route.Count == 0) && !stopRequested)
+            if (round > 0)
             {
-                Status = $"Going to the market board on {stop.World}…";
-                var reached = false;
-                foreach (var s in GoToMarketBoard(stop, ok => reached = ok)) yield return s;
-                if (stopRequested) yield break;
-                if (!reached) { Note($"Couldn't get to the market board on {stop.World}; its items are left over."); break; }
-
-                Status = $"Buying on {stop.World}…";
-                mbRun = new BuyRun(plan, ch, mb);
-                var why = BuyRun.CheckCanStart(plan);
-                if (why != null) { Note($"{stop.World}: {why}"); break; }
-                mbRun.Start();
-                yield return WaitForever(() => !mbRun.IsRunning);
-                var reason = mb.Stopped;
-                CloseMarketBoard();
-                if (reason == BuyRun.BagsFull)
+                var left = plan.ToBuy.Count();
+                if (left == 0) break;
+                Status = $"Round {round + 1}: fetching fresh prices for {left} item(s) that are still needed…";
+                Say(Status);
+                mb.NoneListedHere.Clear();
+                mb.PriceRose.Clear();
+                mb.Short.Clear();
+                mb.Over1M.Clear();
+                mb.TooExpensive.Clear();
+                plan.PricesLoaded = false;
+                plan.PriceProblem = null;
+                var from = BuyRun.CurrentWorld;
+                var task = System.Threading.Tasks.Task.Run(() => ShopList.LoadPricesAsync(plan, System.Threading.CancellationToken.None, from));
+                yield return WaitFor(() => task.IsCompleted, 120_000);
+                if (!task.IsCompleted || plan.PriceProblem != null)
                 {
-                    foreach (var s in PauseForBags(stop.World)) yield return s;
-                    continue;   // same world again
+                    Note($"Couldn't fetch fresh prices for round {round + 1}: {plan.PriceProblem ?? "Universalis took too long"}.");
+                    break;
                 }
-                if (reason != null) { End(reason); yield break; }
-                break;
+                Log($"Round {round + 1} route: {string.Join(" -> ", plan.Route.Select(r => $"{r.World} ({Pending(r.WorldId).Count()})"))}.");
             }
-            if (stopRequested) yield break;
+
+            var stops = plan.Route.Count > 0 ? plan.Route.ToList()
+                : new List<RouteStop> { new() { WorldId = plan.WorldId, World = plan.World } };
+            if (!stops.Any(st => Pending(st.WorldId).Any())) break;
+            foreach (var stop in stops)
+            {
+                while (Pending(stop.WorldId).Any() && !stopRequested)
+                {
+                    Status = $"{(round > 0 ? $"Round {round + 1}: " : "")}going to the market board on {stop.World}…";
+                    var reached = false;
+                    foreach (var s in GoToMarketBoard(stop, ok => reached = ok)) yield return s;
+                    if (stopRequested) yield break;
+                    if (!reached)
+                    {
+                        Note($"Couldn't get to the market board on {stop.World}; its items are left over.");
+                        foreach (var l in Pending(stop.WorldId).ToList()) l.FailedWorlds.Add(stop.WorldId);
+                        break;
+                    }
+
+                    Status = $"{(round > 0 ? $"Round {round + 1}: " : "")}buying on {stop.World}…";
+                    mbRun = new BuyRun(plan, ch, mb);
+                    var why = BuyRun.CheckCanStart(plan);
+                    if (why != null) { Note($"{stop.World}: {why}"); break; }
+                    mbRun.Start();
+                    yield return WaitForever(() => !mbRun.IsRunning);
+                    var reason = mb.Stopped;
+                    CloseMarketBoard();
+                    if (reason == BuyRun.BagsFull)
+                    {
+                        foreach (var s in PauseForBags(stop.World)) yield return s;
+                        continue;   // same world again
+                    }
+                    if (reason != null) { End(reason); yield break; }
+                    break;
+                }
+                if (stopRequested) yield break;
+            }
         }
+        foreach (var l in plan.ToBuy.Where(l => l.RouteWorld == 0 || l.FailedWorlds.Contains(l.RouteWorld)))
+            if (!mb.NoneListedHere.Any(x => x.Line.StartsWith(l.ListName + ":")) && !mb.PriceRose.Any(x => x.Line.StartsWith(l.ListName + ":")))
+                mb.NoneListedHere.Add(($"{l.ListName}: {l.Need}", "no other world in your region had it under the limits"));
 
         // 3. Home.
         var home = Plugin.PlayerState.HomeWorld;
@@ -239,6 +278,10 @@ public sealed unsafe class RouteRun : IDisposable
                 foreach (var s in WaitForLifestream(900_000)) yield return s;
         }
     }
+
+    /// <summary>Items still to buy on a world this round (not ones that already fell short there).</summary>
+    private IEnumerable<ShopLine> Pending(uint worldId) =>
+        plan.ToBuyOn(worldId).Where(l => (l.RouteWorld != 0 || plan.Route.Count == 0) && !l.FailedWorlds.Contains(worldId));
 
     private IEnumerable<Step> WaitForLifestream(long timeoutMs, Func<bool>? stopWhen = null)
     {

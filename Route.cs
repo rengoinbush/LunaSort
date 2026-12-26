@@ -49,10 +49,11 @@ public static class RoutePlanner
         return dataCenters = list;
     }
 
-    public static void Build(ShopPlan plan, List<DataCenter> dcs, long hopWorld, long hopDc)
+    /// <param name="currentWorld">The world you're on (free to use); 0 = the world the plan was made on.</param>
+    public static void Build(ShopPlan plan, List<DataCenter> dcs, long hopWorld, long hopDc, uint currentWorld = 0)
     {
         string DcOf(uint w) => dcs.FirstOrDefault(d => d.Worlds.Contains(w))?.Name ?? "";
-        var current = plan.WorldId;
+        var current = currentWorld != 0 ? currentWorld : plan.WorldId;
         long Penalty(uint w) => w == current ? 0 : DcOf(w) == plan.HomeDataCenter ? hopWorld : hopDc;
 
         var lines = plan.ToBuy.Where(l => l.Worlds.Count > 0).ToList();
@@ -109,6 +110,7 @@ public static class RoutePlanner
             else l.RouteWorld = 0;
         }
 
+        plan.RouteFrom = current;
         plan.SingleWorldTotal = lines.All(l => l.Worlds.ContainsKey(current))
             ? lines.Sum(l => l.Worlds[current].Cost) : 0;
 

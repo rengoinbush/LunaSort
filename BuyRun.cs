@@ -58,7 +58,7 @@ public sealed unsafe class BuyRun : IDisposable
     private readonly bool routeMode;
 
     private IEnumerable<ShopLine> Here() =>
-        plan.ToBuyOn(world).Where(l => !routeMode || l.RouteWorld != 0 || plan.Route.Count == 0);
+        plan.ToBuyOn(world).Where(l => !routeMode || ((l.RouteWorld != 0 || plan.Route.Count == 0) && !l.FailedWorlds.Contains(world)));
     private uint world;
 
     public const string BagsFull = "your bags are full";
@@ -222,6 +222,8 @@ public sealed unsafe class BuyRun : IDisposable
             {
                 result.NoneListedHere.Add(($"{line.ListName}: {need}", ElsewhereNote(line)));
                 log?.Info("Not found in the search, or no listings came in.");
+                line.FailedWorlds.Add(world);
+                line.Stale = true;
                 continue;
             }
 
@@ -230,8 +232,10 @@ public sealed unsafe class BuyRun : IDisposable
             while (need - bought > 0)
             {
                 var all = ReadListings(line.ItemId);
+                log?.Info($"  {ListingCount()} listing(s) on the board, {all.Count} usable (not on a mannequin or sold as a set).");
                 if (all.Count == 0)
                 {
+                    log?.Info(bought == 0 ? "  Nothing to buy: the listings Universalis showed are gone." : "  No more listings.");
                     if (bought == 0) result.NoneListedHere.Add(($"{line.ListName}: {need}", ElsewhereNote(line)));
                     else result.Short.Add($"{line.ListName}: {need - bought}");
                     break;
@@ -289,6 +293,8 @@ public sealed unsafe class BuyRun : IDisposable
                 if (!again) { result.Short.Add($"{line.ListName}: {need - bought}"); break; }
             }
 
+            line.Stale = true;
+            if (bought < need) line.FailedWorlds.Add(world);
             if (bought > 0) result.Bought.Add($"{line.ListName}: {bought}");
             if (bought > need) result.Extra.Add($"{line.ListName}: {bought - need}");
             if (bought > 0 && bought < need && !result.Short.Any(x => x.StartsWith(line.ListName + ":")))
@@ -327,8 +333,33 @@ public sealed unsafe class BuyRun : IDisposable
         }
         if (index < 0) { done(false); yield break; }
 
-        if (!ClickResult(index)) { done(false); yield break; }
-        log?.Info($"Opened listings for {line.ItemName} (result {index}).");
+        // The window can list results in a different order than the game's item list (e.g. "Bluecap Mushroom Lamp"
+        // before "Mushroom Lamp"), so check which item actually opened and try the other lines if it's the wrong one.
+        var count = ResultCount();
+        var order = new List<int> { index };
+        order.AddRange(Enumerable.Range(0, Math.Min(count, 10)).Where(i => i != index));
+        var opened = false;
+        foreach (var i in order)
+        {
+            CloseResult();
+            if (i != index) yield return Jitter(300, 500);
+            if (!ClickResult(i)) break;
+            yield return WaitFor(() => OpenedItem() == line.ItemId, 4000);
+            var got = OpenedItem();
+            if (got == line.ItemId)
+            {
+                log?.Info($"Opened listings for {line.ItemName} (result {i} of {count}).");
+                opened = true;
+                break;
+            }
+            log?.Info($"  Result {i} opened item #{got}, not #{line.ItemId}; trying the next line.");
+        }
+        if (!opened)
+        {
+            log?.Info($"Couldn't open {line.ItemName} from the search results. {DescribeResults()}");
+            done(false);
+            yield break;
+        }
 
         // Wait for listings of this item, then until they stop changing (they arrive in pages of 10).
         var start = Now;
@@ -338,7 +369,7 @@ public sealed unsafe class BuyRun : IDisposable
         {
             // No listings, or they're slow: give it the rest of the time.
             yield return WaitFor(() => ListingsFor(line.ItemId) > 0, Math.Max(0, ListingWaitMs - (Now - start)));
-            if (ListingsFor(line.ItemId) == 0) { done(true); yield break; } // opened, nothing listed
+            if (ListingsFor(line.ItemId) == 0) { log?.Info("  No listings came in for this item."); done(true); yield break; } // opened, nothing listed
         }
         var lastCount = -1;
         var stableSince = Now;
@@ -385,6 +416,19 @@ public sealed unsafe class BuyRun : IDisposable
         for (var i = 0; i < Math.Min(len, (int)a->ListingPageItemCount); i++)
             if (a->ListingPageItemIds[i] == itemId) return i;
         return -1;
+    }
+
+    private static int ResultCount()
+    {
+        var addon = (AddonItemSearch*)GameUi.Get("ItemSearch");
+        return addon == null || addon->ResultsList == null ? 0 : addon->ResultsList->ListLength;
+    }
+
+    /// <summary>The item whose listings the market board is showing or loading (0 = none).</summary>
+    private static uint OpenedItem()
+    {
+        var p = Proxy;
+        return p == null ? 0 : p->SearchItemId;
     }
 
     private static string DescribeResults()

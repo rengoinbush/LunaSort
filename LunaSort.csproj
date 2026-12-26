@@ -12,7 +12,7 @@
     <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(AppData)\XIVLauncher\addon\Hooks\dev\</DalamudLibPath>
     <AssemblyName>LunaSort</AssemblyName>
     <RootNamespace>LunaSort</RootNamespace>
-    <Version>0.4.6.0</Version>
+    <Version>0.4.7.0</Version>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

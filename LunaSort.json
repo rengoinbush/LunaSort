@@ -2,7 +2,7 @@
   "Author": "Rengo",
   "Name": "LunaSort",
   "InternalName": "LunaSort",
-  "AssemblyVersion": "0.4.6.0",
+  "AssemblyVersion": "0.4.7.0",
   "Description": "Sorts your retainers per item category: one stack per item on the right retainer, with optional gear and non-stacking items (furniture, minions, outfits).",
   "Punchline": "One stack per item, on the right retainer.",
   "ApplicableVersion": "any",

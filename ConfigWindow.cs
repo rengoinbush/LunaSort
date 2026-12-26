@@ -241,7 +241,8 @@ public sealed unsafe class ConfigWindow : Window
             ImGui.Spacing();
             ImGui.Separator();
             ImGui.TextUnformatted($"Plan for {(plan.World.Length > 0 ? plan.World : "your world")}:");
-            if (ImGui.BeginTable("##shopplan", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY,
+            if (ImGui.BeginTable("##shopplan", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY
+                                                 | ImGuiTableFlags.Sortable | ImGuiTableFlags.SortTristate,
                     new Vector2(0, Math.Min(320, ImGui.GetTextLineHeightWithSpacing() * (plan.Lines.Count + 2)))))
             {
                 ImGui.TableSetupScrollFreeze(0, 1);
@@ -250,9 +251,9 @@ public sealed unsafe class ConfigWindow : Window
                 ImGui.TableSetupColumn("Have", ImGuiTableColumnFlags.WidthStretch, 0.45f);
                 ImGui.TableSetupColumn("Buy", ImGuiTableColumnFlags.WidthStretch, 0.45f);
                 ImGui.TableSetupColumn("Est. gil", ImGuiTableColumnFlags.WidthStretch, 0.8f);
-                ImGui.TableSetupColumn("Note", ImGuiTableColumnFlags.WidthStretch, 2.2f);
+                ImGui.TableSetupColumn("Note", ImGuiTableColumnFlags.WidthStretch | ImGuiTableColumnFlags.NoSort, 2.2f);
                 ImGui.TableHeadersRow();
-                foreach (var l in plan.Lines)
+                foreach (var l in SortedPlanLines(plan))
                 {
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
@@ -260,7 +261,7 @@ public sealed unsafe class ConfigWindow : Window
                     ImGui.TableNextColumn();
                     ImGui.TextUnformatted(l.Wanted.ToString());
                     ImGui.TableNextColumn();
-                    ImGui.TextUnformatted(l.Owned.ToString());
+                    ImGui.TextUnformatted(l.Have.ToString());
                     ImGui.TableNextColumn();
                     ImGui.TextUnformatted(l.Marketable || l.NpcShop != null ? l.Need.ToString() : "-");
                     ImGui.TableNextColumn();
@@ -444,6 +445,29 @@ public sealed unsafe class ConfigWindow : Window
         }
     }
 
+    /// <summary>Plan rows in the order of the clicked column header (click again to flip; a third click restores the list order).</summary>
+    private static IEnumerable<ShopLine> SortedPlanLines(ShopPlan plan)
+    {
+        var specs = ImGui.TableGetSortSpecs();
+        if (specs.SpecsCount == 0) return plan.Lines;
+        var spec = specs.Specs;
+        Func<ShopLine, IComparable> key = spec.ColumnIndex switch
+        {
+            0 => l => l.ItemName,
+            1 => l => l.Wanted,
+            2 => l => l.Have,
+            3 => l => l.Marketable || l.NpcShop != null ? l.Need : -1,
+            4 => l => EstGil(l),
+            _ => l => 0,
+        };
+        return spec.SortDirection == ImGuiSortDirection.Descending
+            ? plan.Lines.OrderByDescending(key).ToList()
+            : plan.Lines.OrderBy(key).ToList();
+    }
+
+    private static long EstGil(ShopLine l) =>
+        l.Need <= 0 ? 0 : l.NpcShop != null ? (long)l.NpcPrice * l.Need : l.Marketable ? l.EstimatedCost : 0;
+
     private static (string Text, bool Warn) PlanNote(ShopPlan plan, ShopLine l)
     {
         if (l.NpcShop != null)
@@ -451,13 +475,16 @@ public sealed unsafe class ConfigWindow : Window
         if (!l.Marketable) return ("not sold on the market board", true);
         if (l.Need == 0) return ("you have enough", false);
         if (!plan.PricesLoaded) return ("", false);
+        if (l.Stale) return ($"{l.Need} left over (not on the market board where planned); the route re-plans it, or press Make plan", true);
         var elsewhere = l.CheapestElsewhere > 0 ? $"; cheapest in data center: {ShopList.WorldName(l.CheapestElsewhereWorld)} {l.CheapestElsewhere:N0}" : "";
         if (l.RouteWorld == 0) return ("none listed in your region under the limits" + elsewhere, true);
         if (l.EstimatedCost == 0) return ($"only listings over the limits (average {l.AverageSale:N0})" + elsewhere, true);
         if (l.EstimatedQty < l.Need) return ($"only {l.EstimatedQty} on {ShopList.WorldName(l.RouteWorld)} (most in your region)", true);
-        var on = l.RouteWorld != 0 && l.RouteWorld != plan.WorldId ? $"on {ShopList.WorldName(l.RouteWorld)}; " : "";
-        if (l.EstimatedQty > l.Need) return ($"{on}buys {l.EstimatedQty} (whole listings)", false);
-        return (on + (l.AverageSale > 0 ? $"average {l.AverageSale:N0} each" : ""), false);
+        var parts = new List<string>();
+        if (l.RouteWorld != 0 && l.RouteWorld != plan.WorldId) parts.Add($"on {ShopList.WorldName(l.RouteWorld)}");
+        if (l.EstimatedQty > l.Need) parts.Add($"buys {l.EstimatedQty} (whole listings)");
+        else if (l.AverageSale > 0) parts.Add($"average {l.AverageSale:N0} each");
+        return (string.Join("; ", parts), false);
     }
 
     private static void CopyButton(string id, IEnumerable<string> lines)
