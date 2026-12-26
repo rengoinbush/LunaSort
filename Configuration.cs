@@ -8,6 +8,9 @@ namespace LunaSort;
 [Serializable]
 public class RetainerOverview
 {
+    /// <summary>Quantity per item id (NQ + HQ) on this retainer, from the last scan or run (used by the Buy tab).</summary>
+    public Dictionary<uint, int> ItemCounts { get; set; } = new();
+
     public string Name { get; set; } = "";
     public int TotalSlots { get; set; }
     public int UsedSlots { get; set; }
@@ -96,6 +99,9 @@ public class Configuration : IPluginConfiguration
 
     /// <summary>Chat sound effect 1-16 for market alerts; 0 = no sound.</summary>
     public int MarketSound { get; set; } = 6;
+
+    /// <summary>The shopping list last pasted in the Buy tab.</summary>
+    public string LastShopList { get; set; } = "";
 
     /// <summary>Timeout for a window step (opening a retainer, menus).</summary>
     public int WindowTimeoutMs { get; set; } = 10000;

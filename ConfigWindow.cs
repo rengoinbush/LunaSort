@@ -71,6 +71,12 @@ public sealed unsafe class ConfigWindow : Window
                 changedTabs |= DrawSales(ch, retainers);
                 ImGui.EndTabItem();
             }
+            if (ImGui.BeginTabItem("Buy", openBuyTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None))
+            {
+                openBuyTab = false;
+                changedTabs |= DrawBuy(ch);
+                ImGui.EndTabItem();
+            }
             ImGui.EndTabBar();
         }
         if (changedTabs) Plugin.SaveConfig();
@@ -186,6 +192,174 @@ public sealed unsafe class ConfigWindow : Window
     {
         IsOpen = true;
         openMarketTab = true;
+    }
+
+    public void ShowBuy()
+    {
+        IsOpen = true;
+        openBuyTab = true;
+    }
+
+    // ---------- Buy tab ----------
+
+    private bool openBuyTab;
+    private string shopText = "";
+    private bool shopTextLoaded;
+    private ShopPlan? shopPlan;
+
+    private bool DrawBuy(CharacterConfig ch)
+    {
+        var changed = false;
+        if (!shopTextLoaded) { shopText = Plugin.Config.LastShopList; shopTextLoaded = true; }
+
+        ImGui.TextWrapped("Paste a shopping list (MakePlace format) and LunaSort buys it on the market board you have open. " +
+                          "Only the Furniture and Dyes sections are bought. Items you already have in your bags or on your retainers are left out. " +
+                          $"You can only buy on the world you're on. Listings over {ShopList.MaxUnitPrice:N0} gil each, or more than " +
+                          $"{ShopList.MaxTimesAverage:0}x the usual price, are skipped and listed below.");
+        ImGui.Spacing();
+        ImGui.InputTextMultiline("##shoplist", ref shopText, 50_000, new Vector2(-1, 140));
+        var busy = Plugin.IsBusy;
+        if (busy) ImGui.BeginDisabled();
+        if (ImGui.Button("Make plan"))
+        {
+            Plugin.Config.LastShopList = shopText;
+            changed = true;
+            shopPlan = ShopList.Build(shopText, ch);
+            var p = shopPlan;
+            _ = System.Threading.Tasks.Task.Run(() => ShopList.LoadPricesAsync(p, System.Threading.CancellationToken.None));
+        }
+        if (busy) ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ImGui.Button("Paste from clipboard")) shopText = ImGui.GetClipboardText() ?? "";
+        if (ch.Overview.Values.All(o => o.ItemCounts.Count == 0))
+            ImGui.TextColored(new Vector4(0.95f, 0.6f, 0.3f, 1f), "Scan your retainers once (Overview tab) so items you already own there are counted.");
+
+        var plan = shopPlan;
+        if (plan != null)
+        {
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.TextUnformatted($"Plan for {(plan.World.Length > 0 ? plan.World : "your world")}:");
+            if (ImGui.BeginTable("##shopplan", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.ScrollY,
+                    new Vector2(0, Math.Min(320, ImGui.GetTextLineHeightWithSpacing() * (plan.Lines.Count + 2)))))
+            {
+                ImGui.TableSetupScrollFreeze(0, 1);
+                ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2f);
+                ImGui.TableSetupColumn("Want", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+                ImGui.TableSetupColumn("Have", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+                ImGui.TableSetupColumn("Buy", ImGuiTableColumnFlags.WidthStretch, 0.45f);
+                ImGui.TableSetupColumn("Est. gil", ImGuiTableColumnFlags.WidthStretch, 0.8f);
+                ImGui.TableSetupColumn("Note", ImGuiTableColumnFlags.WidthStretch, 2.2f);
+                ImGui.TableHeadersRow();
+                foreach (var l in plan.Lines)
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(l.ItemName);
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(l.Wanted.ToString());
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(l.Owned.ToString());
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(l.Marketable ? l.Need.ToString() : "-");
+                    ImGui.TableNextColumn();
+                    if (l.Marketable && l.Need > 0 && l.EstimatedCost > 0) ImGui.TextUnformatted(l.EstimatedCost.ToString("N0"));
+                    else ImGui.TextDisabled("-");
+                    ImGui.TableNextColumn();
+                    var (note, warn) = PlanNote(plan, l);
+                    if (warn) ImGui.TextColored(new Vector4(0.95f, 0.6f, 0.3f, 1f), note); else ImGui.TextDisabled(note);
+                }
+                ImGui.EndTable();
+            }
+            if (plan.NotFound.Count > 0)
+            {
+                ImGui.TextColored(new Vector4(0.95f, 0.4f, 0.35f, 1f), $"Not recognised as an item ({plan.NotFound.Count}):");
+                ImGui.SameLine();
+                CopyButton("copynotfound", plan.NotFound);
+                ImGui.TextWrapped(string.Join(", ", plan.NotFound));
+            }
+            ImGui.Spacing();
+            if (!plan.PricesLoaded) ImGui.TextDisabled("Loading prices from Universalis…");
+            else
+            {
+                ImGui.TextUnformatted($"Estimated total: {plan.EstimatedTotal:N0} gil for {plan.ToBuy.Count()} item(s) (live prices in game can differ).");
+                if (plan.PriceProblem != null) ImGui.TextColored(new Vector4(0.95f, 0.6f, 0.3f, 1f), plan.PriceProblem);
+            }
+
+            var run = Plugin.CurrentBuy;
+            if (run is { IsRunning: true })
+            {
+                ImGui.TextUnformatted($"Buying… {run.Progress}");
+                if (ImGui.Button("Stop buying")) run.RequestStop();
+            }
+            else
+            {
+                var why = BuyRun.CheckCanStart(plan);
+                if (why != null || busy) ImGui.BeginDisabled();
+                if (ImGui.Button("Start buying")) Plugin.StartBuy(plan);
+                if (why != null || busy) ImGui.EndDisabled();
+                if (why != null) { ImGui.SameLine(); ImGui.TextDisabled(why); }
+            }
+        }
+
+        DrawBuyResult();
+        return changed;
+    }
+
+    private static (string Text, bool Warn) PlanNote(ShopPlan plan, ShopLine l)
+    {
+        if (!l.Marketable) return ("not sold on the market board", true);
+        if (l.Need == 0) return ("you have enough", false);
+        if (!plan.PricesLoaded) return ("", false);
+        var elsewhere = l.CheapestElsewhere > 0 ? $"; cheapest in data center: {ShopList.WorldName(l.CheapestElsewhereWorld)} {l.CheapestElsewhere:N0}" : "";
+        if (!l.ListedHere) return ("none listed on this world" + elsewhere, true);
+        if (l.EstimatedCost == 0) return ($"only listings over the limits (average {l.AverageSale:N0})" + elsewhere, true);
+        if (l.EstimatedQty < l.Need) return ($"only {l.EstimatedQty} listed here" + elsewhere, true);
+        if (l.EstimatedQty > l.Need) return ($"buys {l.EstimatedQty} (whole listings)", false);
+        return (l.AverageSale > 0 ? $"average {l.AverageSale:N0} each" : "", false);
+    }
+
+    private static void CopyButton(string id, IEnumerable<string> lines)
+    {
+        if (ImGui.SmallButton($"Copy##{id}")) ImGui.SetClipboardText(string.Join("\n", lines));
+    }
+
+    private static void DrawBuyResult()
+    {
+        var r = BuyRun.Last;
+        if (r == null) return;
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextUnformatted($"Last buying run ({r.Finished:g}): {r.Bought.Count} item(s) bought for {r.Spent:N0} gil" +
+                              (r.Stopped != null ? $", stopped: {r.Stopped}." : "."));
+        void Section(string title, string id, List<string> items, string? help = null)
+        {
+            if (items.Count == 0) return;
+            if (ImGui.TreeNode($"{title} ({items.Count})##{id}"))
+            {
+                CopyButton(id, items);
+                if (help != null) { ImGui.SameLine(); ImGui.TextDisabled(help); }
+                foreach (var x in items) ImGui.TextUnformatted(x);
+                ImGui.TreePop();
+            }
+        }
+        Section("Bought", "rb", r.Bought);
+        Section("Not sold on the market board", "rn", r.NotOnMarket, "Gold Saucer, vendors, crafting…");
+        if (r.NoneListedHere.Count > 0 && ImGui.TreeNode($"None listed on this world ({r.NoneListedHere.Count})##rl"))
+        {
+            CopyButton("rl", r.NoneListedHere.Select(x => x.Line));
+            foreach (var (line, note) in r.NoneListedHere)
+            {
+                ImGui.TextUnformatted(line);
+                if (note.Length > 0) { ImGui.SameLine(); ImGui.TextDisabled($"({note})"); }
+            }
+            ImGui.TreePop();
+        }
+        Section($"Over {ShopList.MaxUnitPrice:N0} gil each", "r1m", r.Over1M);
+        Section($"More than {ShopList.MaxTimesAverage:0}x the usual price", "rx", r.TooExpensive);
+        Section("Not enough bought", "rs", r.Short, "listings ran out or were sold before LunaSort got them");
+        Section("Bought extra (whole listings)", "re", r.Extra);
+        Section("Not recognised as an item", "rnf", r.NotFound);
     }
 
     private static readonly string[] ScopeShort = ["world", "data center", "region"];

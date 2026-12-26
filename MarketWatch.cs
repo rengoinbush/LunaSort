@@ -57,7 +57,7 @@ public sealed class MarketWatch : IDisposable
     private const string BaseUrl = "https://universalis.app/api/v2/aggregated/";
     private const int MaxIdsPerCall = 100;
 
-    private static readonly HttpClient Http = CreateClient();
+    internal static readonly HttpClient Http = CreateClient();
     private readonly CancellationTokenSource cts = new();
     private readonly SemaphoreSlim checking = new(1, 1);
     private int consecutiveFailures;

@@ -171,13 +171,19 @@ LunaSort's source code is in this repository, so anyone can check it. In short:
 
 - **Reads** your retainers' inventories, your bags, your retainers' gil and market listings, and item
   data from the game files. It works only for the character you are logged in as.
-- **Changes** one thing in the game: it moves items between your retainers (with your bags as a
-  stopover), using the game's own move function (`InventoryManager.MoveItemSlot`), only while you run
-  `/lsort run`. It never discards, sells, buys or trades anything, and never touches equipped gear.
+- **Changes** two things in the game, and only when you start them:
+  - it moves items between your retainers (with your bags as a stopover), using the game's own move
+    function (`InventoryManager.MoveItemSlot`), only while you run `/lsort run`;
+  - it buys items from your shopping list on the market board you have open, only after you press
+    **Start buying** in the Buy tab, using the game's own purchase request
+    (`InfoProxyItemSearch.SendPurchaseRequestPacket`). It skips listings over 1,000,000 gil each or more
+    than 2x the usual price, and stops when your gil or bag space runs out.
+
+  It never discards, sells or trades anything, and never touches equipped gear.
 - **Clicks** retainer windows (select a retainer, "Entrust or withdraw items", quit) during a run or scan,
-  like AutoRetainer does.
+  like AutoRetainer does, and searches items in the market board window while buying.
 - **Internet:** only the Universalis market API (`universalis.app`), and only for item ids on your
-  market watch list. Nothing about you or your character is sent anywhere.
+  market watch list or shopping list. Nothing about you or your character is sent anywhere.
 - **Files:** its settings file and run logs in `%AppData%\XIVLauncher\pluginConfigs\LunaSort`.
 - **Idle:** no work per frame unless a run or scan is active.
 
@@ -191,6 +197,7 @@ Where to look in the code:
 | `GameUi.cs` | Clicking retainer windows |
 | `MarketWatch.cs` | Universalis price checks and alerts |
 | `RetainerMarket.cs` | Listings and sales log (read only) |
+| `ShopList.cs`, `BuyRun.cs` | Reading a shopping list, choosing listings, and buying on the market board |
 | `ConfigWindow.cs`, `LayoutSuggest.cs` | The settings window and layout suggestion |
 
 ## Building and releases

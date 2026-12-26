@@ -452,6 +452,7 @@ public sealed class SortRun : IDisposable
             var meta = Inventory.Meta(r.Value.Key.ItemId);
             var cat = meta.Kind == ItemKind.None ? "(not sorted)" : meta.Category.Name;
             o.SlotsByCategory[cat] = o.SlotsByCategory.GetValueOrDefault(cat) + 1;
+            o.ItemCounts[r.Value.Key.ItemId] = o.ItemCounts.GetValueOrDefault(r.Value.Key.ItemId) + r.Value.Qty;
         }
         ch.Overview[retainerId] = o;
     }

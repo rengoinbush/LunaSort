@@ -21,6 +21,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
     [PluginService] public static INotificationManager Notifications { get; private set; } = null!;
     [PluginService] public static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
+    [PluginService] public static IMarketBoard MarketBoard { get; private set; } = null!;
 
     private const string Command = "/lsort";
 
@@ -53,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         run?.Dispose();
+        buy?.Dispose();
         Market.Dispose();
         SaveConfigNow();
         retainerMarket.Dispose();
@@ -115,7 +117,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>Start a sort run, or a scan that only reads every retainer (no moves).</summary>
     public static void StartRun(bool scanOnly)
     {
-        if (run is { IsRunning: true })
+        if (IsBusy)
         {
             Chat.PrintError("[LunaSort] Already running.");
             return;
@@ -132,7 +134,22 @@ public sealed class Plugin : IDalamudPlugin
         run.Start();
     }
 
-    public static bool IsBusy => run is { IsRunning: true };
+    public static bool IsBusy => run is { IsRunning: true } || buy is { IsRunning: true };
+
+    private static BuyRun? buy;
+    public static BuyRun? CurrentBuy => buy;
+
+    /// <summary>Buy a shopping plan on the market board that is open in game.</summary>
+    public static void StartBuy(ShopPlan? plan)
+    {
+        if (IsBusy) { Chat.PrintError("[LunaSort] Already running."); return; }
+        var ch = CurrentCharacter;
+        if (ch == null || plan == null) return;
+        var error = BuyRun.CheckCanStart(plan);
+        if (error != null) { Chat.PrintError($"[LunaSort] Can't buy: {error}"); return; }
+        buy = new BuyRun(plan, ch);
+        buy.Start();
+    }
 
     private void OnCommand(string command, string args)
     {
@@ -155,6 +172,10 @@ public sealed class Plugin : IDalamudPlugin
                 configWindow.ShowMarket();
                 break;
 
+            case "buy":
+                configWindow.ShowBuy();
+                break;
+
             case "check":
                 Market.CheckSoon();
                 Chat.Print("[LunaSort] Checking market prices…");
@@ -162,11 +183,12 @@ public sealed class Plugin : IDalamudPlugin
 
             case "stop":
                 if (run is { IsRunning: true }) run.RequestStop();
+                else if (buy is { IsRunning: true }) buy.RequestStop();
                 else Chat.Print("[LunaSort] Nothing is running.");
                 break;
 
             default:
-                Chat.PrintError("[LunaSort] Use /lsort, /lsort run, /lsort scan, /lsort stop, /lsort market or /lsort check.");
+                Chat.PrintError("[LunaSort] Use /lsort, /lsort run, /lsort scan, /lsort stop, /lsort market, /lsort buy or /lsort check.");
                 break;
         }
     }
