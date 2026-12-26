@@ -1,6 +1,6 @@
 # LunaSort
 
-User guide for LunaSort 0.4 · updated 20 December 2026 · by Rengo
+User guide for LunaSort 0.5 · updated 26 December 2026 · by Rengo
 
 ## What LunaSort does
 
@@ -10,13 +10,14 @@ LunaSort tidies your retainers: every item ends up stacked in one place, on the 
 - **Sorted by category.** Categories follow the game’s own item types (Ore & stone, Reagents, Meals, Materia and so on).
 - **Fills in order.** If the first retainer for a category is full, the next one in your list takes the rest.
 - **Nothing is ever thrown away or sold.** LunaSort only moves items between your retainers, using your bags as a stopover.
-- **Extras:** an overview of how full each retainer is, and a market price watch with alerts, and a log of your market board sales.
+- **Shopping lists:** paste a MakePlace list and LunaSort buys it for you: the cheapest worlds in your region on the market board, and the housing merchant for what it sells.
+- **Extras:** an overview of how full each retainer is, a market price watch with alerts, and a log of your market board sales.
 
 LunaSort only does something when you tell it to. Between runs it sits idle and doesn’t touch the game.
 
 ## Installing
 
-LunaSort installs through Dalamud (XIVLauncher) from a custom plugin repository. You need no other plugins; AutoRetainer is optional (see Safety).
+LunaSort installs through Dalamud (XIVLauncher) from a custom plugin repository. You need no other plugins. AutoRetainer is optional (see Safety); Lifestream and vnavmesh are optional and only used by the automatic shopping route (see Buying a shopping list).
 
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste this address, tick **Enabled**, click the **+** button and then **Save and Close**: `https://raw.githubusercontent.com/rengoinbush/LunaSort/main/repo.json`
@@ -64,6 +65,10 @@ Stand at a summoning bell, open the retainer list and type `/lsort run`; then le
 | `/lsort stop` | Stops after the move in progress has finished |
 | `/lsort market` | Opens the Market tab |
 | `/lsort check` | Checks market prices right away |
+| `/lsort buy` | Opens the Buy tab |
+| `/lsort route` | Runs the whole shopping route (needs Lifestream) |
+| `/lsort continue` | Carries on buying after your bags were full |
+| `/lsort where` | Shows where you stand and the nearest housing merchant (for bug reports) |
 
 Before it starts, LunaSort checks that the retainer list is open, you’re not in combat, AutoRetainer isn’t busy, and your bags have at least 11 free slots (5 always stay free, the rest are working space). If something is missing, it says what in chat.
 
@@ -141,7 +146,38 @@ In the list, the checkbox turns a watch on or off, **edit** changes it and **x**
 
 After an alert, the same watch stays quiet while the price doesn’t change. If the price changes and still meets your condition, it alerts again after 5 minutes. **Market settings** at the bottom set the check interval, that wait, and the alert sound (picked from a drop-down that plays each sound as you choose it, plus a Preview button). Watches are shared by every character on the same PC.
 
-LunaSort only reads public prices from Universalis; it never buys, sells or touches your listings.
+The market watch only reads public prices from Universalis; it never buys, sells or touches your listings.
+
+## Buying a shopping list
+
+The Buy tab buys a whole shopping list for you. It's made for MakePlace lists: export your design's shopping list from MakePlace and paste it in. Only the **Furniture** and **Dyes** sections are bought ("Furniture (With Dye)" repeats the furniture and is ignored).
+
+1. Scan your retainers once (`/lsort scan` at a summoning bell), so items you already own on them are counted.
+2. Open the Buy tab (`/lsort buy`), paste the list (or press **Paste from clipboard**) and press **Make plan**.
+3. Check the plan, then press **Run the whole route**, or buy world by world yourself (see below).
+
+**The plan** lists every item with how many you want, have and still need to buy, the estimated gil and a note. Click a column header to sort by it; click again to flip the order, a third time for the list order.
+
+- Items you already have in your bags or on your retainers are left out.
+- **Housing merchant items** (for example Hingan furniture, partitions and screens) are bought from the housing merchant at the NPC price, never on the market board.
+- **Market board items** get the cheapest world in your region (for EU: Chaos and Light), using prices from Universalis. A world is only added to the route if it saves at least 10,000 gil; the world you're on is always used when it's cheapest.
+- Not bought: listings over 1,000,000 gil each, or more than 2x the usual price. Items that aren't sold on the market board or by the housing merchant (Gold Saucer, crafted-only, old dyes and so on) are listed with a **Copy** button.
+- The plan shows how many free bag slots the list may need, next to how many you have.
+
+**Run the whole route** (needs the Lifestream plugin; vnavmesh too for the housing merchant):
+
+1. Travels to Mist, ward 1, walks to the housing merchant and buys from each shop window it needs.
+2. Travels to every world on the route, walks to the market board and buys that world's items.
+3. When something was gone or got more expensive (Universalis can be hours behind), it fetches fresh prices and does up to 2 extra rounds on other worlds.
+4. Brings you back to your home world.
+
+**By hand:** stand at an open market board and press **Buy this world's items**; the route list shows which world has what and marks where you are. For the housing merchant, open its shop window and press **Buy from the open shop window**; repeat for each window.
+
+**Full bags:** buying pauses instead of stopping. Empty some bag slots, then press **Continue** (or `/lsort continue`) and it carries on where it stopped.
+
+`/lsort stop` stops at any time. Items bought so far stay counted; press **Make plan** again to carry on later. The results at the bottom show what was bought and what was skipped and why, each list with a **Copy** button.
+
+**Route and buying settings** (at the top of the tab): the minimum saving for an extra world (inside your data center, and in another one), how far the live price may be over the plan before an item is skipped (20%), and bag slots to keep free while buying. Press **Make plan** again after changing them.
 
 ## Safety and troubleshooting
 
@@ -163,7 +199,9 @@ LunaSort is built to never lose an item: it only moves items, checks every move,
 
 Unique items, which you can only hold one of (such as Timeworn maps), stay where they are when you have a copy on several retainers or in your bags. That’s on purpose: the game won’t allow a second one.
 
-**Run logs.** Every run writes a log to `%AppData%\XIVLauncher\pluginConfigs\LunaSort\runs\`, and the last 30 are kept. Each one starts with the LunaSort version and lists the plan and every move. If something goes wrong, send the newest log to Rengo with a line about what you expected to happen.
+Buying: every purchase is checked against your gil and bag space first and confirmed afterwards. A buying run stops when gil runs out, in combat, or when spending would go well over the estimate; full bags pause it.
+
+**Run logs.** Every run, buying run and shopping route writes a log to `%AppData%\XIVLauncher\pluginConfigs\LunaSort\runs\`, and the last 30 are kept. Each one starts with the LunaSort version and lists the plan and every move. If something goes wrong, send the newest log to Rengo with a line about what you expected to happen.
 
 ## What LunaSort does and doesn't do
 
