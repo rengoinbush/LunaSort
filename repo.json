@@ -15,10 +15,12 @@
     "RepoUrl": "https://github.com/rengoinbush/LunaSort",
     "IsHide": "False",
     "IsTestingExclusive": "False",
-    "LastUpdate": 1797739536,
+    "LastUpdate": 1798293596,
     "DownloadCount": 0,
     "DownloadLinkInstall": "https://github.com/rengoinbush/LunaSort/releases/download/v0.4.1.0/LunaSort_0.4.1.0.zip",
     "DownloadLinkUpdate": "https://github.com/rengoinbush/LunaSort/releases/download/v0.4.1.0/LunaSort_0.4.1.0.zip",
-    "DownloadLinkTesting": "https://github.com/rengoinbush/LunaSort/releases/download/v0.4.1.0/LunaSort_0.4.1.0.zip"
+    "DownloadLinkTesting": "https://github.com/rengoinbush/LunaSort/releases/download/v0.4.2.0/LunaSort_0.4.2.0.zip",
+    "TestingAssemblyVersion": "0.4.2.0",
+    "TestingDalamudApiLevel": 15
   }
 ]
