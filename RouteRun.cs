@@ -14,7 +14,7 @@ namespace LunaSort;
 
 /// <summary>
 /// Runs the whole shopping route by itself:
-/// 1. housing merchant in Mist ward 1 (Lifestream there, then vnavmesh to the merchant found nearby), one shop window at a time;
+/// 1. housing merchant in Mist ward 1 (Lifestream there, then MappingTheRealm/vnavmesh to the merchant found nearby), one shop window at a time;
 /// 2. every world on the route: Lifestream's "/li &lt;world&gt; mb" (travel + walk to the Ul'dah market board + open it), then buy;
 /// 3. back to your home world.
 /// When the bags fill up it pauses; Continue carries on where it stopped.
@@ -83,7 +83,7 @@ public sealed unsafe class RouteRun : IDisposable
         log = new RunLog();
         var ver = typeof(RouteRun).Assembly.GetName().Version?.ToString(3) ?? "?";
         log.Info($"LunaSort v{ver} ({(Plugin.PluginInterface.IsTesting ? "testing" : "stable")} channel). Shopping route.");
-        log.Info($"Lifestream: {Lifestream.IsAvailable()}, vnavmesh: {Vnavmesh.IsAvailable()}. On {ShopList.WorldName(BuyRun.CurrentWorld)}, territory {Plugin.ClientState.TerritoryType}, at {Where()}.");
+        log.Info($"Lifestream: {Lifestream.IsAvailable()}, walking: {(Vnavmesh.IsAvailable() ? Vnavmesh.Provider : "none")}. On {ShopList.WorldName(BuyRun.CurrentWorld)}, territory {Plugin.ClientState.TerritoryType}, at {Where()}.");
         log.Info($"Housing merchant items: {plan.FromNpc.Count()}. Route: {string.Join(" -> ", plan.Route.Select(r => $"{r.World} ({plan.ToBuyOn(r.WorldId).Count()})"))}.");
         foreach (var l in plan.ToBuy.Where(l => l.RouteWorld == 0))
             mb.NoneListedHere.Add(($"{l.ListName}: {l.Need}", "none listed in your region under the limits"));
@@ -196,7 +196,7 @@ public sealed unsafe class RouteRun : IDisposable
         // 1. Housing merchant.
         if (plan.FromNpc.Any())
         {
-            if (!Vnavmesh.IsAvailable()) Note("vnavmesh isn't loaded, so the housing merchant is skipped; buy those in the Buy tab yourself.");
+            if (!Vnavmesh.IsAvailable()) Note($"{Vnavmesh.Problem()} The housing merchant is skipped; buy those in the Buy tab yourself.");
             else foreach (var s in Merchant()) yield return s;
             if (stopRequested) yield break;
         }
@@ -386,8 +386,8 @@ public sealed unsafe class RouteRun : IDisposable
         // Objects and the navmesh need a moment after arriving.
         yield return Delay(2500);
         yield return WaitFor(Vnavmesh.IsFullyReady, 300_000);
-        Log($"vnavmesh ready: {Vnavmesh.IsReady()}, build progress {SafeProgress():0.00}.");
-        if (!Vnavmesh.IsFullyReady()) { Note("vnavmesh didn't finish the map of Mist; the housing merchant items are left over."); done(false); yield break; }
+        Log($"{Vnavmesh.Provider} ready: {Vnavmesh.IsReady()}, build progress {SafeProgress():0.00}.");
+        if (!Vnavmesh.IsFullyReady()) { Note($"{Vnavmesh.Provider} didn't finish the map of Mist; the housing merchant items are left over."); done(false); yield break; }
         yield return Delay(1000);   // let it settle after a fresh build
 
         var found = FindMerchant();
@@ -399,7 +399,7 @@ public sealed unsafe class RouteRun : IDisposable
         for (var attempt = 1; attempt <= 2; attempt++)
         {
             var accepted = Vnavmesh.MoveCloseTo(merchantPos, 2.5f);
-            Log($"Walk attempt {attempt}: vnavmesh accepted {accepted}.");
+            Log($"Walk attempt {attempt}: {Vnavmesh.Provider} accepted {accepted}.");
             yield return WaitFor(() => !Vnavmesh.PathfindBusy(), 30_000);
             var points = Vnavmesh.Waypoints();
             Log($"  route: {points} waypoint(s).");

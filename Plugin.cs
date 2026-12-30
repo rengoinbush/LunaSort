@@ -167,7 +167,7 @@ public sealed class Plugin : IDalamudPlugin
     private static RouteRun? route;
     public static RouteRun? CurrentRoute => route;
 
-    /// <summary>Travel the whole shopping route (needs Lifestream; vnavmesh for the housing merchant).</summary>
+    /// <summary>Travel the whole shopping route (needs Lifestream; MappingTheRealm or vnavmesh for the housing merchant).</summary>
     public static void StartRoute(ShopPlan? plan)
     {
         if (IsBusy || route is { IsRunning: true }) { Chat.PrintError("[LunaSort] Already running."); return; }

@@ -388,7 +388,7 @@ public sealed unsafe class ConfigWindow : Window
         }
         if (!Lifestream.IsAvailable())
         {
-            ImGui.TextDisabled("Install Lifestream (and vnavmesh for the housing merchant) to let LunaSort travel the route by itself.");
+            ImGui.TextDisabled("Install Lifestream (and MappingTheRealm for the housing merchant) to let LunaSort travel the route by itself.");
             return;
         }
         var why = RouteRun.CheckCanStart(plan);
@@ -398,7 +398,7 @@ public sealed unsafe class ConfigWindow : Window
         ImGui.SameLine();
         ImGui.TextDisabled(why ?? (Vnavmesh.IsAvailable()
             ? "Housing merchant (Mist, ward 1) first, then each world's market board, then home."
-            : "vnavmesh isn't installed: the housing merchant part is skipped."));
+            : $"{Vnavmesh.Problem()} The housing merchant part is skipped."));
     }
 
     private static void DrawNpcPart(ShopPlan plan, bool busy)

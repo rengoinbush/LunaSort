@@ -42,11 +42,31 @@ public static class Lifestream
     }
 }
 
+/// <summary>
+/// Walking. Works with MappingTheRealm (Puni.sh, vnavmesh's successor) or vnavmesh itself: MappingTheRealm
+/// answers the same "vnavmesh.*" IPC channels through its legacy bridge, as long as vnavmesh is disabled or not installed.
+/// Only calls are made; no code from either plugin is used (MappingTheRealm is AGPL, so its IPC client is not copied in).
+/// </summary>
 public static class Vnavmesh
 {
     private const string P = "vnavmesh.";
 
-    public static bool IsAvailable() => Lifestream.Loaded("vnavmesh") && Lifestream.Try(() => { IsReady(); return true; });
+    /// <summary>The walking plugin that's loaded: "MappingTheRealm", "vnavmesh", or "" for none.</summary>
+    public static string Provider =>
+        Lifestream.Loaded("vnavmesh") ? "vnavmesh" : Lifestream.Loaded("MappingTheRealm") ? "MappingTheRealm" : "";
+
+    public static bool IsAvailable() => Provider.Length > 0 && Lifestream.Try(() => { IsReady(); return true; });
+
+    /// <summary>Why walking isn't available, for the Buy tab (null when it is).</summary>
+    public static string? Problem()
+    {
+        if (IsAvailable()) return null;
+        if (Lifestream.Loaded("MappingTheRealm") && Lifestream.Loaded("vnavmesh"))
+            return "MappingTheRealm and vnavmesh are both enabled: disable vnavmesh.";
+        if (Lifestream.Loaded("MappingTheRealm"))
+            return "MappingTheRealm doesn't answer yet; type /mtr vnavipc on, or wait until it has loaded.";
+        return "MappingTheRealm (or vnavmesh) isn't installed.";
+    }
 
     public static bool IsReady() => Plugin.PluginInterface.GetIpcSubscriber<bool>(P + "Nav.IsReady").InvokeFunc();
 

@@ -17,7 +17,7 @@ LunaSort only does something when you tell it to. Between runs it sits idle and 
 
 ## Installing
 
-LunaSort installs through Dalamud (XIVLauncher) from a custom plugin repository. You need no other plugins. AutoRetainer is optional (see Safety); Lifestream and vnavmesh are optional and only used by the automatic shopping route (see Buying a shopping list).
+LunaSort installs through Dalamud (XIVLauncher) from a custom plugin repository. You need no other plugins. AutoRetainer is optional (see Safety); Lifestream and MappingTheRealm are optional and only used by the automatic shopping route (see Buying a shopping list).
 
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste this address, tick **Enabled**, click the **+** button and then **Save and Close**: `https://raw.githubusercontent.com/rengoinbush/LunaSort/main/repo.json`
@@ -29,7 +29,9 @@ Updates arrive like any other plugin update.
 For the automatic shopping route, add these two repositories the same way and install the plugins from them:
 
 - **Lifestream** (travel): `https://github.com/NightmareXIV/MyDalamudPlugins/raw/main/pluginmaster.json`
-- **vnavmesh** (walking, for the housing merchant): `https://puni.sh/api/repository/veyn`
+- **MappingTheRealm** (walking, for the housing merchant): `https://love.puni.sh/ment.json`
+
+MappingTheRealm replaces vnavmesh. If you still have vnavmesh, disable it: MappingTheRealm only takes over vnavmesh's connections (which LunaSort uses) while vnavmesh is off. LunaSort still works with vnavmesh alone too.
 
 ## First setup
 
@@ -169,7 +171,7 @@ The Buy tab buys a whole shopping list for you. It's made for MakePlace lists: e
 - Not bought: listings over 1,000,000 gil each, or more than 2x the usual price. Items that aren't sold on the market board or by the housing merchant (Gold Saucer, crafted-only, old dyes and so on) are listed with a **Copy** button.
 - The plan shows how many free bag slots the list may need, next to how many you have.
 
-**Run the whole route** (needs the Lifestream plugin; vnavmesh too for the housing merchant):
+**Run the whole route** (needs the Lifestream plugin; MappingTheRealm too for the housing merchant):
 
 1. Travels to Mist, ward 1, walks to the housing merchant and buys from each shop window it needs.
 2. Travels to every world on the route, walks to the market board and buys that world's items.
@@ -230,7 +232,7 @@ LunaSort's source code is in this repository, so anyone can check it. In short:
   like AutoRetainer does, searches items in the market board window while buying, and clicks buy in a housing merchant's shop window when you ask it to.
 - **Other plugins:** only if you press **Run the whole route** in the Buy tab, it asks Lifestream to travel
   (world and data center travel within your region, and its `/li <world> mb` market board trip) and
-  vnavmesh to walk to the housing merchant in Mist (ward 1), over their public IPC. Without them nothing travels.
+  MappingTheRealm (or vnavmesh) to walk to the housing merchant in Mist (ward 1), over their public IPC. Without them nothing travels.
 - **Internet:** only the Universalis market API (`universalis.app`), and only for item ids on your
   market watch list or shopping list (plus its public list of data centers). Nothing about you or your character is sent anywhere.
 - **Files:** its settings file and run logs in `%AppData%\XIVLauncher\pluginConfigs\LunaSort`.
@@ -248,7 +250,7 @@ Where to look in the code:
 | `RetainerMarket.cs` | Listings and sales log (read only) |
 | `ShopList.cs`, `BuyRun.cs` | Reading a shopping list, choosing listings, and buying on the market board |
 | `NpcShop.cs` | Which items the housing merchant sells, and buying them from its shop window |
-| `Route.cs`, `RouteRun.cs`, `TravelIpc.cs` | Choosing the cheapest worlds, and travelling the route with Lifestream and vnavmesh |
+| `Route.cs`, `RouteRun.cs`, `TravelIpc.cs` | Choosing the cheapest worlds, and travelling the route with Lifestream and MappingTheRealm (or vnavmesh) |
 | `ConfigWindow.cs`, `LayoutSuggest.cs` | The settings window and layout suggestion |
 
 ## Building and releases
