@@ -259,6 +259,8 @@ Every release is built by GitHub Actions (`.github/workflows/release.yml`) from 
 repository: the zip is attached to a GitHub Release and `repo.json` is updated to point at it. The
 Actions tab shows every build.
 
+Exception: 0.5.1.0 was built outside GitHub Actions (same code, commit ffc31e8) because the Actions build stayed queued for hours. Its zip is in `plugins/` in this repository instead of on the Releases page.
+
 Locally: `dotnet build -c Release` with Dalamud's dev folder in `%AppData%\XIVLauncher\addon\Hooks\dev\`.
 
 ## License
