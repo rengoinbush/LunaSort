@@ -20,5 +20,28 @@
     "DownloadLinkInstall": "https://raw.githubusercontent.com/rengoinbush/LunaSort/main/plugins/LunaSort_0.5.1.0.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/rengoinbush/LunaSort/main/plugins/LunaSort_0.5.1.0.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/rengoinbush/LunaSort/main/plugins/LunaSort_0.5.1.0.zip"
+  },
+  {
+    "Author": "Rengo",
+    "Name": "LunaShot",
+    "InternalName": "LunaShot",
+    "Description": "Takes screenshots larger than your screen by rendering the game at 2K, 4K or 8K for a moment, or for as long as you like. Checks video memory first, waits for ReShade to finish loading and puts the size back afterwards.",
+    "Punchline": "2K, 4K and 8K screenshots, with a video memory check.",
+    "ApplicableVersion": "any",
+    "Tags": [
+      "screenshot",
+      "gpose",
+      "reshade"
+    ],
+    "RepoUrl": "https://github.com/rengoinbush/LunaSort/tree/main/LunaShot",
+    "IsHide": "False",
+    "IsTestingExclusive": "False",
+    "DownloadCount": 0,
+    "LastUpdate": 1798713311,
+    "AssemblyVersion": "0.3.0.0",
+    "DalamudApiLevel": 15,
+    "DownloadLinkInstall": "https://github.com/rengoinbush/LunaSort/releases/download/lunashot-v0.3.0.0/LunaShot_0.3.0.0.zip",
+    "DownloadLinkUpdate": "https://github.com/rengoinbush/LunaSort/releases/download/lunashot-v0.3.0.0/LunaShot_0.3.0.0.zip",
+    "DownloadLinkTesting": "https://github.com/rengoinbush/LunaSort/releases/download/lunashot-v0.3.0.0/LunaShot_0.3.0.0.zip"
   }
 ]
