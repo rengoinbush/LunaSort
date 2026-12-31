@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    LunaShot: Dalamud plugin. Build native/LunaShotBridge.dll first (see README), it goes inside LunaShot.dll.
+    On your PC: dotnet build -c Release   (uses your Dalamud dev folder in %AppData%)
+  -->
+  <PropertyGroup>
+    <LunaTfm Condition="'$(LunaTfm)' == ''">net10.0-windows</LunaTfm>
+    <TargetFramework>$(LunaTfm)</TargetFramework>
+    <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(AppData)\XIVLauncher\addon\Hooks\dev\</DalamudLibPath>
+    <AssemblyName>LunaShot</AssemblyName>
+    <RootNamespace>LunaShot</RootNamespace>
+    <Version>0.3.0.0</Version>
+    <Authors>Rengo</Authors>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseAppHost>false</UseAppHost>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/LunaShot</PathMap>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <EnableWindowsTargeting Condition="$(LunaTfm.EndsWith('-windows'))">true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud"><HintPath>$(DalamudLibPath)Dalamud.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Dalamud.Bindings.ImGui"><HintPath>$(DalamudLibPath)Dalamud.Bindings.ImGui.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="FFXIVClientStructs"><HintPath>$(DalamudLibPath)FFXIVClientStructs.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="InteropGenerator.Runtime"><HintPath>$(DalamudLibPath)InteropGenerator.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="TerraFX.Interop.Windows"><HintPath>$(DalamudLibPath)TerraFX.Interop.Windows.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="native/LunaShotBridge.dll" LogicalName="LunaShotBridge.dll" />
+    <None Include="LunaShot.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

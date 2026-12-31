@@ -97,42 +97,8 @@ jobs:
           CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
         run: |
           v=${{ steps.ver.outputs.version }}
-          python3 - "$v" "$GITHUB_REPOSITORY" "$CHANNEL" <<'PY'
-          import json, os, sys, time
-          v, repo, channel = sys.argv[1], sys.argv[2], sys.argv[3]
-          m = json.load(open('pkg/LunaSort.json', encoding='utf-8'))
-          url = f"https://github.com/{repo}/releases/download/v{v}/LunaSort_{v}.zip"
-          path = 'site/repo.json'
-          old = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else []
-          entry = next((e for e in old if e.get("InternalName") == m["InternalName"]), {})
-          ver = lambda s: tuple(int(x) for x in s.split('.'))
-          common = {
-              "Author": m["Author"], "Name": m["Name"], "InternalName": m["InternalName"],
-              "Description": m["Description"], "Punchline": m.get("Punchline", ""),
-              "ApplicableVersion": m.get("ApplicableVersion", "any"), "Tags": m.get("Tags", []),
-              "RepoUrl": m.get("RepoUrl", f"https://github.com/{repo}"), "IsHide": "False", "IsTestingExclusive": "False",
-              "DownloadCount": 0, "LastUpdate": int(time.time()),
-          }
-          if channel == "testing":
-              if not entry.get("AssemblyVersion"):
-                  sys.exit("No stable version published yet; publish a stable version first.")
-              entry.update({k: val for k, val in common.items() if k not in ("Description", "Punchline")})
-              entry["TestingAssemblyVersion"] = v
-              entry["TestingDalamudApiLevel"] = m["DalamudApiLevel"]
-              entry["DownloadLinkTesting"] = url
-          else:
-              entry.update(common)
-              entry.update({"AssemblyVersion": v, "DalamudApiLevel": m["DalamudApiLevel"],
-                            "DownloadLinkInstall": url, "DownloadLinkUpdate": url})
-              # Drop a testing version that is no newer than the new stable one.
-              tv = entry.get("TestingAssemblyVersion")
-              if not tv or ver(tv) <= ver(v):
-                  for k in ("TestingAssemblyVersion", "TestingDalamudApiLevel"):
-                      entry.pop(k, None)
-                  entry["DownloadLinkTesting"] = url
-          json.dump([entry], open(path, 'w', encoding='utf-8'), indent=2)
-          print(json.dumps(entry, indent=2))
-          PY
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v${v}/LunaSort_${v}.zip"
+          python3 .github/update_repo.py site/repo.json pkg/LunaSort.json "$v" "$CHANNEL" "$url" "$GITHUB_REPOSITORY"
           cd site
           git config user.name "LunaSort release"
           git config user.email "actions@users.noreply.github.com"

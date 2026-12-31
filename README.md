@@ -15,6 +15,8 @@ LunaSort tidies your retainers: every item ends up stacked in one place, on the 
 
 LunaSort only does something when you tell it to. Between runs it sits idle and doesn’t touch the game.
 
+This repository also has **LunaShot**, a separate plugin for 2K, 4K and 8K screenshots. It uses the same repository address; see the [LunaShot guide](LunaShot/README.md).
+
 ## Installing
 
 LunaSort installs through Dalamud (XIVLauncher) from a custom plugin repository. You need no other plugins. AutoRetainer is optional (see Safety); Lifestream and MappingTheRealm are optional and only used by the automatic shopping route (see Buying a shopping list).

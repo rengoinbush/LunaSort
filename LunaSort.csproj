@@ -35,6 +35,13 @@
     <Reference Include="Newtonsoft.Json"><HintPath>$(DalamudLibPath)Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
+  <!-- LunaShot is a separate plugin in this repository, with its own project. -->
+  <ItemGroup>
+    <Compile Remove="LunaShot/**" />
+    <EmbeddedResource Remove="LunaShot/**" />
+    <None Remove="LunaShot/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="LunaSort.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

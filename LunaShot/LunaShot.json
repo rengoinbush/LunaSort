@@ -1,0 +1,16 @@
+{
+  "Author": "Rengo",
+  "Name": "LunaShot",
+  "InternalName": "LunaShot",
+  "AssemblyVersion": "0.3.0.0",
+  "Punchline": "2K, 4K and 8K screenshots, with a video memory check.",
+  "Description": "Takes screenshots larger than your screen by rendering the game at 2K, 4K or 8K for a moment, or for as long as you like. Checks video memory first, waits for ReShade to finish loading and puts the size back afterwards.",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "Tags": [
+    "screenshot",
+    "gpose",
+    "reshade"
+  ],
+  "RepoUrl": "https://github.com/rengoinbush/LunaSort/tree/main/LunaShot"
+}
